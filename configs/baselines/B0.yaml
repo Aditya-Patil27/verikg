@@ -1,0 +1,15 @@
+# B0 — Naive one-shot LLM extraction, no checks
+# Purpose: Reproduce the ~30% hallucination baseline
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: false
+
+verify:
+  enabled: false
+
+retry:
+  enabled: false

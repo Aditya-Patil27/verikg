@@ -1,0 +1,15 @@
+# A3 — + both, no retry
+# Purpose: Combination without the loop
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: true
+
+verify:
+  enabled: true
+
+retry:
+  enabled: false

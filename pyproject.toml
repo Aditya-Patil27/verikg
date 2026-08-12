@@ -1,0 +1,64 @@
+[project]
+name = "verikg"
+version = "0.1.0"
+description = "Verification-in-the-loop LLM agents for hallucination-resistant knowledge graph construction"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "pydantic>=2.7",
+    "hydra-core>=1.3",        # ADR-014: every run is one composed config
+    "networkx>=3.2",          # ADR-003: prototype graph store
+    "orjson>=3.10",
+    "typer>=0.12",            # CLI entrypoint
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "pre-commit>=3.7",
+    "hypothesis>=6.100",      # fuzz tests over the span invariants
+]
+
+[project.scripts]
+verikg = "verikg.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/verikg"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF", "TID"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# ADR-007: no pipeline component may import the gold set. The leakage lint in CI
+# is the real enforcement; this catches the obvious case at edit time.
+"verikg.eval.gold" = { msg = "Gold set is eval-only (ADR-007). Pipeline code must not import it." }
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src", "scripts"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "integration: runs the pipeline end-to-end against a stubbed LLM",
+    "golden: asserts committed golden outputs; regenerate deliberately",
+    "live: hits a real LLM API — never runs in CI",
+]

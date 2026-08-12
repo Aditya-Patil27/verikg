@@ -1,0 +1,97 @@
+{
+  "$defs": {
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Where a committed edge came from. An edge with empty provenance is a bug.",
+      "properties": {
+        "attempt_index": {
+          "minimum": 0,
+          "title": "Attempt Index",
+          "type": "integer"
+        },
+        "cand_id": {
+          "pattern": "^cand:[a-f0-9]{64}$",
+          "title": "Cand Id",
+          "type": "string"
+        },
+        "doc_id": {
+          "examples": [
+            "doc:pubmed:12345678"
+          ],
+          "pattern": "^doc:[A-Za-z0-9_.:-]+$",
+          "title": "Doc Id",
+          "type": "string"
+        },
+        "passage_id": {
+          "examples": [
+            "psg:9f8e7d6c"
+          ],
+          "pattern": "^psg:[A-Za-z0-9_.:-]+$",
+          "title": "Passage Id",
+          "type": "string"
+        },
+        "span_text": {
+          "title": "Span Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cand_id",
+        "passage_id",
+        "doc_id",
+        "span_text",
+        "attempt_index"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    }
+  },
+  "$id": "https://verikg.dev/schemas/graph_edges.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One row of graph_edges.jsonl. GENERATED from verikg.common.schemas.GraphEdge by scripts/emit_schemas.py \u2014 do not edit by hand.",
+  "properties": {
+    "confidence": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "edge_id": {
+      "description": "sha256 over the canonicalized (s, p, o) URIs.",
+      "pattern": "^edge:[a-f0-9]{64}$",
+      "title": "Edge Id",
+      "type": "string"
+    },
+    "object_uri": {
+      "title": "Object Uri",
+      "type": "string"
+    },
+    "predicate_uri": {
+      "title": "Predicate Uri",
+      "type": "string"
+    },
+    "provenance": {
+      "items": {
+        "$ref": "#/$defs/Provenance"
+      },
+      "minItems": 1,
+      "title": "Provenance",
+      "type": "array"
+    },
+    "subject_uri": {
+      "title": "Subject Uri",
+      "type": "string"
+    }
+  },
+  "required": [
+    "edge_id",
+    "subject_uri",
+    "predicate_uri",
+    "object_uri",
+    "confidence",
+    "provenance"
+  ],
+  "title": "graph_edges.jsonl",
+  "type": "object"
+}

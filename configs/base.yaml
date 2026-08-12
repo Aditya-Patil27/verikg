@@ -1,0 +1,44 @@
+# Base config. Every run = one composed Hydra config -> one config_hash (ADR-014).
+# Never launch an experiment from edited-in-place code. If you changed something
+# to run it, commit the change first.
+
+defaults:
+  - _self_
+
+run:
+  seed: 20260901
+  split: smoke            # smoke | dev | test | test-general
+  max_cost_usd: 5.0       # hard cap; the cost meter aborts the run (ADR-010)
+
+llm:
+  provider: anthropic
+  model_id: ???           # pin an exact version, never a floating alias (ADR-001)
+  temperature: 0.0        # ADR-009 — required for the response cache to be sound
+  max_tokens: 2048
+  cache: true
+
+extract:
+  prompt: prompts/extract.v1.md
+
+detect:
+  enabled: false
+  backend: nli_zeroshot   # nli_zeroshot | encoder_finetuned | llm_judge (ADR-004)
+  threshold: 0.5          # tune on dev ONLY
+
+verify:
+  enabled: false
+  tbox: umls              # umls | wikidata
+  constraints: configs/constraints/umls.v1.yaml
+
+retry:
+  enabled: false
+  budget: 3               # ADR-006
+  targeted: true          # false => the A4-random control
+  escalate_on_exhaustion: discard   # discard | human_review
+
+graph:
+  store: networkx         # networkx | neo4j (ADR-003)
+
+eval:
+  matchers: [exact, alias, embedding]   # report all three together (ADR-008)
+  bootstrap_resamples: 1000             # resample over DOCUMENTS, not triples

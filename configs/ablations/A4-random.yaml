@@ -1,0 +1,19 @@
+# A4-random — full system, but retries with an UNTARGETED prompt.
+# Purpose: THE CONTROL THAT ISOLATES THE CONTRIBUTION.
+#
+# A3 vs A4 isolates the loop. A4-random vs A4 isolates *targeting*.
+# The second comparison is the one that makes the paper credible: if targeted
+# retry does not beat untargeted resampling, there is no contribution. Run this
+# by Week 10 (Phase P3), not Week 22.
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: true
+verify:
+  enabled: true
+retry:
+  enabled: true
+  targeted: false        # <- the only difference from A4

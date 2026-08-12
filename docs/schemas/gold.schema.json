@@ -1,0 +1,154 @@
+{
+  "$defs": {
+    "GoldTriple": {
+      "additionalProperties": false,
+      "description": "Surface + URI form of the annotated triple, independent of any run.",
+      "properties": {
+        "object": {
+          "$ref": "#/$defs/Term"
+        },
+        "predicate": {
+          "$ref": "#/$defs/Term"
+        },
+        "subject": {
+          "$ref": "#/$defs/Term"
+        }
+      },
+      "required": [
+        "subject",
+        "predicate",
+        "object"
+      ],
+      "title": "GoldTriple",
+      "type": "object"
+    },
+    "Term": {
+      "additionalProperties": false,
+      "description": "One position of a triple: the surface form, plus its optional grounding.\n\n``uri`` is None before entity linking. A candidate with an unlinked subject\nis still a valid candidate \u2014 linking failure is a verdict, not a parse error.",
+      "properties": {
+        "surface": {
+          "title": "Surface",
+          "type": "string"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "examples": [
+            "Drug",
+            "Disease"
+          ],
+          "title": "Type"
+        },
+        "uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "examples": [
+            "UMLS:C0004057",
+            "wd:Q18216"
+          ],
+          "title": "Uri"
+        }
+      },
+      "required": [
+        "surface"
+      ],
+      "title": "Term",
+      "type": "object"
+    }
+  },
+  "$id": "https://verikg.dev/schemas/gold.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One row of gold.jsonl. GENERATED from verikg.common.schemas.Gold by scripts/emit_schemas.py \u2014 do not edit by hand.",
+  "properties": {
+    "adjudicated_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set only where annotators disagreed.",
+      "title": "Adjudicated By"
+    },
+    "annotators": {
+      "description": "Double annotation is mandatory.",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 2,
+      "title": "Annotators",
+      "type": "array"
+    },
+    "correct": {
+      "description": "True per the ground-truth KG?",
+      "enum": [
+        "yes",
+        "no",
+        "unknown"
+      ],
+      "title": "Correct",
+      "type": "string"
+    },
+    "gold_id": {
+      "pattern": "^gold:[A-Za-z0-9_.:-]+$",
+      "title": "Gold Id",
+      "type": "string"
+    },
+    "grounded": {
+      "description": "Entailed by the cited span?",
+      "enum": [
+        "yes",
+        "no",
+        "partial"
+      ],
+      "title": "Grounded",
+      "type": "string"
+    },
+    "kappa_round": {
+      "description": "Which agreement round produced this label.",
+      "minimum": 1,
+      "title": "Kappa Round",
+      "type": "integer"
+    },
+    "passage_id": {
+      "examples": [
+        "psg:9f8e7d6c"
+      ],
+      "pattern": "^psg:[A-Za-z0-9_.:-]+$",
+      "title": "Passage Id",
+      "type": "string"
+    },
+    "triple": {
+      "$ref": "#/$defs/GoldTriple"
+    }
+  },
+  "required": [
+    "gold_id",
+    "passage_id",
+    "triple",
+    "grounded",
+    "correct",
+    "annotators",
+    "kappa_round"
+  ],
+  "title": "gold.jsonl",
+  "type": "object"
+}

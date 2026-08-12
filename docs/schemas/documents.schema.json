@@ -1,0 +1,62 @@
+{
+  "$id": "https://verikg.dev/schemas/documents.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One row of documents.jsonl. GENERATED from verikg.common.schemas.Document by scripts/emit_schemas.py \u2014 do not edit by hand.",
+  "properties": {
+    "doc_id": {
+      "examples": [
+        "doc:pubmed:12345678"
+      ],
+      "pattern": "^doc:[A-Za-z0-9_.:-]+$",
+      "title": "Doc Id",
+      "type": "string"
+    },
+    "external_id": {
+      "description": "Source-native ID, e.g. a PMID or QID.",
+      "title": "External Id",
+      "type": "string"
+    },
+    "license": {
+      "description": "SPDX ID or a source-specific licence string.",
+      "title": "License",
+      "type": "string"
+    },
+    "meta": {
+      "additionalProperties": true,
+      "description": "Source-specific fields (journal, year, title...). Never load-bearing.",
+      "title": "Meta",
+      "type": "object"
+    },
+    "retrieved_at": {
+      "format": "date-time",
+      "title": "Retrieved At",
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "pubmed",
+        "wikidata",
+        "dbpedia",
+        "multihal",
+        "other"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "doc_id",
+    "source",
+    "external_id",
+    "text",
+    "retrieved_at",
+    "license"
+  ],
+  "title": "documents.jsonl",
+  "type": "object"
+}

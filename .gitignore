@@ -1,0 +1,48 @@
+# Secrets — never commit a key, not even in a notebook or a review screenshot (§12.4)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Data and run artifacts. Tracked by manifest, not by git (§4.4).
+data/*
+!data/.gitkeep
+!data/manifests/
+runs/*
+!runs/.gitkeep
+# results.json IS committed — it is what EXPERIMENTS.md is generated from.
+!runs/**/results.json
+
+# Ontology dumps — large, and UMLS is licence-restricted (ADR-016).
+*.rrf
+*.nt
+*.ttl
+*.owl
+*.jsonl
+!tests/**/*.jsonl
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / frontend
+node_modules/
+.next/
+dist/
+build/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

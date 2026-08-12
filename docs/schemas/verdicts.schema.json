@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "ReasonCode": {
+      "description": "Why a candidate triple was rejected. Emitted by ``detect`` and ``verify``.",
+      "enum": [
+        "NO_SPAN_SUPPORT",
+        "SPAN_UNRESOLVABLE",
+        "ENTITY_TYPE_INVALID",
+        "RELATION_UNKNOWN",
+        "DOMAIN_VIOLATION",
+        "RANGE_VIOLATION",
+        "CARDINALITY_VIOLATION",
+        "MALFORMED"
+      ],
+      "title": "ReasonCode",
+      "type": "string"
+    }
+  },
+  "$id": "https://verikg.dev/schemas/verdicts.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One row of verdicts.jsonl. GENERATED from verikg.common.schemas.Verdict by scripts/emit_schemas.py \u2014 do not edit by hand.",
+  "properties": {
+    "cand_id": {
+      "pattern": "^cand:[a-f0-9]{64}$",
+      "title": "Cand Id",
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "abstain"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "detail": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Plain-language constraint violated. This text is fed to the retry prompt.",
+      "title": "Detail"
+    },
+    "reason_code": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReasonCode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Required when decision == 'fail'."
+    },
+    "score": {
+      "anyOf": [
+        {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Calibrated where available.",
+      "title": "Score"
+    },
+    "ts": {
+      "format": "date-time",
+      "title": "Ts",
+      "type": "string"
+    },
+    "verdict_id": {
+      "pattern": "^vdt:[A-Za-z0-9_.:-]+$",
+      "title": "Verdict Id",
+      "type": "string"
+    },
+    "verifier_id": {
+      "description": "Versioned component, e.g. 'detect.deberta.v2' or 'verify.shacl.v1'.",
+      "title": "Verifier Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "verdict_id",
+    "cand_id",
+    "verifier_id",
+    "decision",
+    "ts"
+  ],
+  "title": "verdicts.jsonl",
+  "type": "object"
+}

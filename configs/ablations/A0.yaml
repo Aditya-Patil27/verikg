@@ -1,0 +1,15 @@
+# A0 — Extraction only (identical to B0)
+# Purpose: Ablation floor
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: false
+
+verify:
+  enabled: false
+
+retry:
+  enabled: false

@@ -1,0 +1,15 @@
+# A1 — + hallucination detection
+# Purpose: Marginal contribution of detection
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: true
+
+verify:
+  enabled: false
+
+retry:
+  enabled: false

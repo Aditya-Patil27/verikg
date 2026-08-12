@@ -1,0 +1,15 @@
+# B2 — Verify-and-discard
+# Purpose: Prior work #2 (2026 schema paper)
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: false
+
+verify:
+  enabled: true
+
+retry:
+  enabled: false

@@ -1,0 +1,205 @@
+{
+  "$defs": {
+    "ReasonCode": {
+      "description": "Why a candidate triple was rejected. Emitted by ``detect`` and ``verify``.",
+      "enum": [
+        "NO_SPAN_SUPPORT",
+        "SPAN_UNRESOLVABLE",
+        "ENTITY_TYPE_INVALID",
+        "RELATION_UNKNOWN",
+        "DOMAIN_VIOLATION",
+        "RANGE_VIOLATION",
+        "CARDINALITY_VIOLATION",
+        "MALFORMED"
+      ],
+      "title": "ReasonCode",
+      "type": "string"
+    },
+    "Term": {
+      "additionalProperties": false,
+      "description": "One position of a triple: the surface form, plus its optional grounding.\n\n``uri`` is None before entity linking. A candidate with an unlinked subject\nis still a valid candidate \u2014 linking failure is a verdict, not a parse error.",
+      "properties": {
+        "surface": {
+          "title": "Surface",
+          "type": "string"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "examples": [
+            "Drug",
+            "Disease"
+          ],
+          "title": "Type"
+        },
+        "uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "examples": [
+            "UMLS:C0004057",
+            "wd:Q18216"
+          ],
+          "title": "Uri"
+        }
+      },
+      "required": [
+        "surface"
+      ],
+      "title": "Term",
+      "type": "object"
+    }
+  },
+  "$id": "https://verikg.dev/schemas/candidates.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One row of candidates.jsonl. GENERATED from verikg.common.schemas.Candidate by scripts/emit_schemas.py \u2014 do not edit by hand.",
+  "properties": {
+    "attempt_index": {
+      "description": "0 = first extraction. Budget is 3 (ADR-006).",
+      "maximum": 3,
+      "minimum": 0,
+      "title": "Attempt Index",
+      "type": "integer"
+    },
+    "cand_id": {
+      "description": "sha256 over (passage_id, triple, run_id, attempt_index).",
+      "pattern": "^cand:[a-f0-9]{64}$",
+      "title": "Cand Id",
+      "type": "string"
+    },
+    "config_hash": {
+      "pattern": "^cfg:[a-f0-9]{6,}$",
+      "title": "Config Hash",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "model_id": {
+      "description": "Pinned model version. Never a floating alias.",
+      "title": "Model Id",
+      "type": "string"
+    },
+    "object": {
+      "$ref": "#/$defs/Term"
+    },
+    "passage_id": {
+      "examples": [
+        "psg:9f8e7d6c"
+      ],
+      "pattern": "^psg:[A-Za-z0-9_.:-]+$",
+      "title": "Passage Id",
+      "type": "string"
+    },
+    "predicate": {
+      "$ref": "#/$defs/Term"
+    },
+    "prompt_id": {
+      "examples": [
+        "extract.v1#sha256:ab12..."
+      ],
+      "pattern": "^[\\w.]+#sha256:[a-f0-9]{64}$",
+      "title": "Prompt Id",
+      "type": "string"
+    },
+    "raw_response_ref": {
+      "description": "Content-addressed raw LLM response (ADR-009).",
+      "pattern": "^cache:sha256:[a-f0-9]{64}$",
+      "title": "Raw Response Ref",
+      "type": "string"
+    },
+    "retry_of": {
+      "anyOf": [
+        {
+          "pattern": "^cand:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set when attempt_index > 0.",
+      "title": "Retry Of"
+    },
+    "run_id": {
+      "pattern": "^run_\\d{4}_\\d{2}_\\d{2}_[a-f0-9]{6}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "span_end": {
+      "exclusiveMinimum": 0,
+      "title": "Span End",
+      "type": "integer"
+    },
+    "span_match_score": {
+      "description": "Fuzzy match of span_text to passage.",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Span Match Score",
+      "type": "number"
+    },
+    "span_start": {
+      "description": "Offset into the PASSAGE, not the document.",
+      "minimum": 0,
+      "title": "Span Start",
+      "type": "integer"
+    },
+    "span_text": {
+      "description": "Verbatim evidence. Mandatory \u2014 ADR-002.",
+      "title": "Span Text",
+      "type": "string"
+    },
+    "subject": {
+      "$ref": "#/$defs/Term"
+    },
+    "triggering_reason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReasonCode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The reason code this attempt was conditioned on. None at attempt 0."
+    }
+  },
+  "required": [
+    "cand_id",
+    "passage_id",
+    "run_id",
+    "config_hash",
+    "attempt_index",
+    "subject",
+    "predicate",
+    "object",
+    "span_start",
+    "span_end",
+    "span_text",
+    "span_match_score",
+    "model_id",
+    "prompt_id",
+    "raw_response_ref",
+    "created_at"
+  ],
+  "title": "candidates.jsonl",
+  "type": "object"
+}

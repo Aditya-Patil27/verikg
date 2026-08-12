@@ -1,0 +1,15 @@
+# A2 — + schema verification
+# Purpose: Marginal contribution of verification
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: false
+
+verify:
+  enabled: true
+
+retry:
+  enabled: false

@@ -1,0 +1,16 @@
+# Normalize line endings so a mixed Windows/Linux team doesn't produce
+# whole-file diffs on every save.
+* text=auto eol=lf
+
+Makefile text eol=lf
+*.py   text eol=lf
+*.md   text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+*.json text eol=lf
+
+# Append-only data tables: never merge, and never show as a text conflict.
+*.jsonl -merge -diff linguist-generated
+
+# Generated — readable in review, but not the source of truth.
+docs/schemas/*.schema.json linguist-generated

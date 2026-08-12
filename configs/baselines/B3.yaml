@@ -1,0 +1,11 @@
+# B3 — Rule-based OpenIE-style pipeline
+# Purpose: Non-LLM reference point
+
+defaults:
+  - /base@_here_
+  - _self_
+
+# B3 does not use the LLM path at all. Implemented as a separate
+# entrypoint; this config exists so it appears in the same results table.
+pipeline: openie_rules
+llm: null

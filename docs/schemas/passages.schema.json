@@ -1,0 +1,53 @@
+{
+  "$id": "https://verikg.dev/schemas/passages.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One row of passages.jsonl. GENERATED from verikg.common.schemas.Passage by scripts/emit_schemas.py \u2014 do not edit by hand.",
+  "properties": {
+    "doc_id": {
+      "examples": [
+        "doc:pubmed:12345678"
+      ],
+      "pattern": "^doc:[A-Za-z0-9_.:-]+$",
+      "title": "Doc Id",
+      "type": "string"
+    },
+    "end": {
+      "exclusiveMinimum": 0,
+      "title": "End",
+      "type": "integer"
+    },
+    "passage_id": {
+      "examples": [
+        "psg:9f8e7d6c"
+      ],
+      "pattern": "^psg:[A-Za-z0-9_.:-]+$",
+      "title": "Passage Id",
+      "type": "string"
+    },
+    "segmenter_id": {
+      "description": "Versioned segmenter, e.g. 'sent.spacy.v1'.",
+      "title": "Segmenter Id",
+      "type": "string"
+    },
+    "start": {
+      "minimum": 0,
+      "title": "Start",
+      "type": "integer"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "passage_id",
+    "doc_id",
+    "start",
+    "end",
+    "text",
+    "segmenter_id"
+  ],
+  "title": "passages.jsonl",
+  "type": "object"
+}

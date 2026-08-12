@@ -1,0 +1,15 @@
+# B1 — Detect-and-discard
+# Purpose: Prior work #1 (2026 detection paper)
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: true
+
+verify:
+  enabled: false
+
+retry:
+  enabled: false

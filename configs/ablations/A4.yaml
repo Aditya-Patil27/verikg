@@ -1,0 +1,15 @@
+# A4 — + targeted retry loop = VeriKG (full)
+# Purpose: THE PROPOSED SYSTEM
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: true
+
+verify:
+  enabled: true
+
+retry:
+  enabled: true

@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# §12.2: lint -> type -> unit -> integration (stubbed LLM) -> leakage lint ->
+# Semgrep -> golden. No merge on red. Nothing here ever calls a real LLM API.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - run: uv sync --extra dev
+
+      - name: Lint
+        run: |
+          uv run ruff check --output-format=github .
+          uv run ruff format --check .
+
+      - name: Type check
+        run: uv run mypy
+
+      - name: Unit tests
+        run: uv run pytest tests/unit --cov=verikg --cov-report=term-missing
+
+      - name: Integration tests (stubbed LLM)
+        run: uv run pytest tests/integration -m integration
+
+      - name: Golden tests
+        run: uv run pytest tests/golden -m golden
+
+      - name: Schema drift
+        run: uv run python scripts/emit_schemas.py --check
+
+      - name: Leakage lint (ADR-007)
+        run: uv run python scripts/leakage_lint.py
+
+  semgrep:
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - run: semgrep scan --config auto --config p/secrets --error
