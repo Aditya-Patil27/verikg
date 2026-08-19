@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__plugin_claude-mem_mcp-search__search",
+      "mcp__plugin_claude-mem_mcp-search__get_observations",
+      "mcp__plugin_claude-mem_mcp-search__timeline",
+      "mcp__plugin_claude-mem_mcp-search__smart_search",
+      "mcp__plugin_obsidian-second-brain_vault__obsidian_read_note",
+      "mcp__plugin_obsidian-second-brain_vault__obsidian_search",
+      "mcp__plugin_obsidian-second-brain_vault__obsidian_backlinks",
+      "mcp__plugin_obsidian-second-brain_vault__obsidian_vault_health",
+      "mcp__plugin_obsidian-second-brain_vault__obsidian_validate_note",
+      "mcp__exa__web_search_exa"
+    ]
+  }
+}

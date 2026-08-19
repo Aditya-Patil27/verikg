@@ -46,3 +46,10 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Agent/tooling local state — not project content.
+# .semgrep/guardian.yml holds plugin OAuth state (user id, token expiry) and
+# rewrites itself each session. settings.local.json is per-machine config.
+.semgrep/
+.claude/settings.local.json
+.planning/todos/
