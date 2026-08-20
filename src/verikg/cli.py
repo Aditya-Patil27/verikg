@@ -7,15 +7,29 @@ launched from an ad-hoc script or a notebook (§12.3).
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import typer
 
+from verikg.common.jsonl import validate_file
+from verikg.common.schemas import TABLES
+
 app = typer.Typer(add_completion=False, help="VeriKG — verification-in-the-loop KG construction.")
+
+#: Exit codes. Separated so CI can tell "your file is bad" (1) from "you invoked
+#: me wrong" (2) — a Makefile target that treats those the same hides typos.
+_EXIT_INVALID_ROWS = 1
+_EXIT_USAGE = 2
+
+#: Module-level singleton: a Typer call in a default with a mutable annotation
+#: trips ruff's B008. Hoisting it is the fix bugbear itself recommends.
+_OVERRIDES = typer.Argument(None, help="Hydra-style overrides, e.g. run.split=dev")
 
 
 @app.command()
 def run(
     config: str = typer.Option(..., "--config", help="Path to a composed Hydra config."),
-    overrides: list[str] = typer.Argument(None, help="Hydra-style overrides, e.g. run.split=dev"),
+    overrides: list[str] = _OVERRIDES,
 ) -> None:
     """Execute one pipeline run. STUB — implemented in Phase P1."""
     raise NotImplementedError(
@@ -26,11 +40,35 @@ def run(
 
 @app.command()
 def validate(
-    table: str = typer.Argument(..., help="documents | passages | candidates | verdicts | graph_edges | gold"),
+    table: str = typer.Argument(
+        ..., help="documents | passages | candidates | verdicts | graph_edges | gold"
+    ),
     path: str = typer.Argument(..., help="Path to a JSONL file."),
 ) -> None:
-    """Validate a JSONL file against its schema. STUB — implemented in Phase P0."""
-    raise NotImplementedError(f"Not implemented. Would validate {path} against {table}.")
+    """Validate a JSONL file against its schema, reporting every bad line."""
+    if table not in TABLES:
+        typer.echo(f"unknown table {table!r}; known tables: {', '.join(sorted(TABLES))}", err=True)
+        raise typer.Exit(_EXIT_USAGE)
+
+    target = Path(path)
+    if not target.is_file():
+        typer.echo(f"no such file: {target}", err=True)
+        raise typer.Exit(_EXIT_USAGE)
+
+    issues = validate_file(target, table=table)
+    # Print every issue, not the first: on a 40,000-line table the useful signal
+    # is whether one writer is broken or one row is, and you only see that from
+    # the whole list.
+    for issue in issues:
+        typer.echo(f"{target}:{issue.line}: [{issue.table}] {issue.message}", err=True)
+
+    if issues:
+        typer.echo(f"{len(issues)} invalid row(s) in {target}", err=True)
+        raise typer.Exit(_EXIT_INVALID_ROWS)
+
+    with target.open("r", encoding="utf-8", newline="\n") as fh:
+        rows = sum(1 for line in fh if line.strip())
+    typer.echo(f"OK: {rows} row(s) in {target} are valid {table}")
 
 
 if __name__ == "__main__":
