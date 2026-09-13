@@ -1,3 +1,4 @@
+# @package _global_
 # A4-random — full system, but retries with an UNTARGETED prompt.
 # Purpose: THE CONTROL THAT ISOLATES THE CONTRIBUTION.
 #
@@ -16,4 +17,4 @@ verify:
   enabled: true
 retry:
   enabled: true
-  targeted: false        # <- the only difference from A4
+  arm: random            # <- the only difference from A4. Seeded resamples at retry.resample_temperature

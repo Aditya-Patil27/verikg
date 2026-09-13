@@ -32,8 +32,8 @@ leakage-lint:  ## ADR-007: no pipeline component may import the gold set
 # ---- experiment targets -----------------------------------------------------
 # Each of these is one composed config -> one config_hash -> one row in EXPERIMENTS.md
 
-smoke:  ## 50 passages, stubbed LLM. Must stay under a minute.
-	uv run verikg run --config configs/ablations/A4.yaml run.split=smoke
+smoke:  ## 50 passages, stubbed LLM and stub judges. Wiring check only. Must stay under a minute.
+	uv run verikg run --config configs/ablations/A4.yaml run.split=smoke llm.provider=stub detect.backend=stub verify.backend=stub
 
 dev:  ## 500 passages. ALL tuning happens here.
 	uv run verikg run --config configs/ablations/A4.yaml run.split=dev

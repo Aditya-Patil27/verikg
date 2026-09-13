@@ -11,30 +11,39 @@ run:
   max_cost_usd: 5.0       # hard cap; the cost meter aborts the run (ADR-010)
 
 llm:
-  provider: anthropic
-  model_id: ???           # pin an exact version, never a floating alias (ADR-001)
-  temperature: 0.0        # ADR-009 — required for the response cache to be sound
+  provider: gemini        # ADR-019: free-tier hosted models only
+  model_id: gemini-3.6-flash  # D-01: stable, free, forced JSON. Confirm modelVersion on the first live call
+  temperature: 0.0        # ADR-009. Google advises 1.0 for Gemini 3 — check the smoke run for looping
   max_tokens: 2048
+  thinking_level: minimal # Gemini 3.x thinking can't be off; tokens bill as output. null = provider default
+  calls_per_minute: 10    # conservative; Google no longer publishes free-tier limits — read AI Studio
+  calls_per_day: null     # set from AI Studio's real daily cap before a long run
   cache: true
 
 extract:
   prompt: prompts/extract.v1.md
+  span_match_floor: 0.9   # ADR-002 fuzzy re-anchoring floor — starting value, tune on dev only
 
 detect:
   enabled: false
-  backend: nli_zeroshot   # nli_zeroshot | encoder_finetuned | llm_judge (ADR-004)
+  backend: nli_zeroshot   # nli_zeroshot | encoder_finetuned | llm_judge (ADR-004) | stub
   threshold: 0.5          # tune on dev ONLY
+  stub_fail_rate: 0.2     # backend=stub only. Wiring runs — never paper numbers
 
 verify:
   enabled: false
+  backend: shacl          # shacl | stub
   tbox: umls              # umls | wikidata
   constraints: configs/constraints/umls.v1.yaml
+  stub_fail_rate: 0.2     # backend=stub only. Wiring runs — never paper numbers
 
 retry:
   enabled: false
-  budget: 3               # ADR-006
-  targeted: true          # false => the A4-random control
-  escalate_on_exhaustion: discard   # discard | human_review
+  arm: targeted           # targeted | placebo | random  (A4 | A4-placebo | A4-random)
+  budget: 3               # ADR-006. k in {0,1,2,3}: Candidate.attempt_index caps at 3
+  resample_temperature: 0.7   # random arm only. At 0.0 plus the cache, blind resampling is degenerate
+  seed_base: 20260901     # random-arm seeds derive from this
+  escalate_on_exhaustion: discard   # discard | human_review (D-12)
 
 graph:
   store: networkx         # networkx | neo4j (ADR-003)

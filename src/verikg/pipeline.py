@@ -1,0 +1,208 @@
+"""Config composition and run wiring behind ``verikg run`` (ADR-014).
+
+The CLI stays a thin shell over this module so that everything a run does —
+compose one config, build the collaborators it names, create the run directory,
+execute, write ``results.json`` — is callable from a test with a stub provider
+and a temporary directory, through exactly the code path a real run uses.
+
+One entry point serves every system in the results table:
+
+* ``B0``/``A0`` — nothing enabled: one-shot extraction.
+* ``A1``-``A3`` — detect and/or verify, no retry: verify-and-discard, which is
+  the retry controller at ``k=0`` (bit-identical by construction, see
+  ``verikg.retry.controller``).
+* ``A4``, ``A4-placebo``, ``A4-random`` — the three retry arms at matched budget.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Final
+
+import orjson
+from hydra import compose, initialize_config_dir
+from hydra.core.global_hydra import GlobalHydra
+from omegaconf import OmegaConf
+from omegaconf.errors import MissingMandatoryValue
+
+from verikg.common.cache import ResponseCache
+from verikg.common.cost import CostMeter
+from verikg.common.jsonl import read_rows
+from verikg.common.llm import CachedLLMClient, LLMProvider
+from verikg.common.ratelimit import RateLimitBudget
+from verikg.common.run import RunDir
+from verikg.common.schemas import Passage
+from verikg.extract.agent import ExtractionAgent, ExtractorConfig
+from verikg.extract.prompt import load_prompt
+from verikg.extract.runner import run_extraction
+from verikg.retry.controller import RetryConfig, RetryController, RetryPrompts
+from verikg.retry.judges import Detector, StubDetector, StubVerifier, Verifier
+from verikg.retry.runner import run_retry
+
+__all__ = ["REPO_ROOT", "STUB_BACKEND", "build_judges", "compose_config", "load_passages", "run_pipeline"]
+
+REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[2]
+CONFIG_DIR: Final[Path] = REPO_ROOT / "configs"
+
+#: The only judge backend that exists today. The real detector (B-03) and schema
+#: validator (B-01/B-02) are teammates' components that have not landed.
+STUB_BACKEND: Final[str] = "stub"
+
+
+def compose_config(config: str | Path, overrides: Sequence[str] = ()) -> dict[str, Any]:
+    """Compose ``configs/<...>.yaml`` plus Hydra-style overrides into plain data.
+
+    Resolved and missing-checked here, once: a ``???`` that survives to the LLM
+    request would be sent as a literal model name, and a run with an unpinned
+    model is unverifiable (D-01).
+    """
+    path = Path(config)
+    if not path.is_absolute():
+        path = (Path.cwd() / path).resolve()
+    try:
+        name = path.relative_to(CONFIG_DIR).with_suffix("").as_posix()
+    except ValueError as exc:
+        raise ValueError(f"{config}: configs must live under {CONFIG_DIR}") from exc
+
+    GlobalHydra.instance().clear()
+    with initialize_config_dir(config_dir=str(CONFIG_DIR), version_base=None):
+        composed = compose(config_name=name, overrides=list(overrides))
+    try:
+        data = OmegaConf.to_container(composed, resolve=True, throw_on_missing=True)
+    except MissingMandatoryValue as exc:
+        raise ValueError(f"config {name} has an unset mandatory value: {exc}") from exc
+    assert isinstance(data, dict)
+    return {str(k): v for k, v in data.items()}
+
+
+def load_passages(data_root: Path, split: str) -> list[Passage]:
+    """Passages of ``split``, in the order ``splits.json`` lists them.
+
+    Order is part of the run: it decides which passages a daily quota reaches
+    first, so it comes from the committed split file, never from a set.
+    """
+    splits = orjson.loads((data_root / "splits.json").read_bytes())
+    if split not in splits:
+        known = sorted(k for k, v in splits.items() if isinstance(v, list))
+        raise ValueError(f"split {split!r} not in {data_root / 'splits.json'}; known: {known}")
+    wanted: list[str] = list(splits[split])
+    by_id: dict[str, Passage] = {}
+    for row in read_rows(data_root / "passages.jsonl", table="passages"):
+        assert isinstance(row, Passage)
+        by_id[row.passage_id] = row
+    missing = [pid for pid in wanted if pid not in by_id]
+    if missing:
+        raise ValueError(
+            f"{len(missing)} passage id(s) of split {split!r} not in passages.jsonl: {missing[:3]}"
+        )
+    return [by_id[pid] for pid in wanted]
+
+
+def build_judges(cfg: Mapping[str, Any]) -> tuple[list[Detector], list[Verifier]]:
+    """The enabled judges — stubs only, and only when asked for by name.
+
+    Silently substituting a stub for a missing real component would put invented
+    verdicts into a results table that looks real. So any backend other than
+    ``stub`` refuses to run, and :func:`run_pipeline` stamps every stub-judged
+    result ``research_grade: false``.
+    """
+    detectors: list[Detector] = []
+    verifiers: list[Verifier] = []
+    detect, verify = cfg["detect"], cfg["verify"]
+    if detect["enabled"]:
+        if detect.get("backend") != STUB_BACKEND:
+            raise NotImplementedError(
+                f"detect.backend={detect.get('backend')!r} is not implemented yet (blocker B-03). "
+                "Pass detect.backend=stub for a wiring run."
+            )
+        detectors.append(StubDetector(fail_rate=float(detect.get("stub_fail_rate", 0.2))))
+    if verify["enabled"]:
+        if verify.get("backend") != STUB_BACKEND:
+            raise NotImplementedError(
+                f"verify.backend={verify.get('backend')!r} is not implemented yet (blockers B-01/B-02). "
+                "Pass verify.backend=stub for a wiring run."
+            )
+        verifiers.append(StubVerifier(fail_rate=float(verify.get("stub_fail_rate", 0.2))))
+    return detectors, verifiers
+
+
+def run_pipeline(
+    cfg: Mapping[str, Any],
+    *,
+    runs_root: Path,
+    data_root: Path,
+    now: Callable[[], datetime],
+    provider: LLMProvider | None = None,
+) -> dict[str, Any]:
+    """Execute one composed config end to end. Returns ``results.json``'s content.
+
+    Every refusal — no judges to retry on, an unimplemented judge backend, an
+    unknown split — happens before a run directory exists or a call is spent.
+    ``provider`` is injectable for tests; a real run builds it from
+    ``llm.provider``. Rate limiting is skipped for the stub, which touches no API.
+    """
+    judged = bool(cfg["detect"]["enabled"] or cfg["verify"]["enabled"])
+    if cfg["retry"]["enabled"] and not judged:
+        raise ValueError("retry.enabled=true needs detect or verify enabled: there is nothing to retry on")
+    detectors, verifiers = build_judges(cfg)
+
+    llm = cfg["llm"]
+    if provider is None:
+        from verikg.common.providers import make_provider
+
+        provider = make_provider(llm["provider"])
+
+    passages = load_passages(data_root, cfg["run"]["split"])
+    limiter = None
+    if llm["provider"] != "stub":
+        limiter = RateLimitBudget(
+            calls_per_minute=llm.get("calls_per_minute"), calls_per_day=llm.get("calls_per_day")
+        )
+    meter = CostMeter(max_cost_usd=cfg["run"].get("max_cost_usd"))
+    cache = ResponseCache(runs_root / ".cache") if llm.get("cache", True) else None
+    client = CachedLLMClient(provider, cache=cache, meter=meter, limiter=limiter)
+
+    agent = ExtractionAgent(
+        client,
+        load_prompt(REPO_ROOT / cfg["extract"]["prompt"]),
+        ExtractorConfig(
+            provider=llm["provider"],
+            model_id=llm["model_id"],
+            temperature=llm["temperature"],
+            max_tokens=llm["max_tokens"],
+            span_match_floor=cfg["extract"]["span_match_floor"],
+            thinking_level=llm.get("thinking_level"),
+        ),
+    )
+    run = RunDir.create(cfg, runs_root=runs_root, now=now())
+
+    if not judged:
+        results = run_extraction(passages, agent, run, now=now, meter=meter)
+    else:
+        retry_block = dict(cfg["retry"])
+        if not retry_block.get("enabled"):
+            # A1-A3: verify-and-discard is exactly the controller at k=0.
+            retry_block["budget"] = 0
+        retry_cfg = RetryConfig.from_mapping(retry_block)
+        controller = RetryController(
+            agent,
+            retry_cfg,
+            prompts=RetryPrompts.load(REPO_ROOT, retry_cfg.prompt_version),
+            detectors=detectors,
+            verifiers=verifiers,
+        )
+        results = run_retry(passages, controller, run, now=now, meter=meter)
+
+    backends = {
+        stage: cfg[stage].get("backend") if cfg[stage]["enabled"] else None for stage in ("detect", "verify")
+    }
+    results["judges"] = backends
+    results["research_grade"] = STUB_BACKEND not in backends.values()
+    if limiter is not None:
+        results["throughput"] = limiter.snapshot()
+    # write_results replaces atomically, so re-writing with the extra blocks never
+    # exposes a half-written results.json.
+    run.write_results(results)
+    return {"run_id": run.run_id, **results}

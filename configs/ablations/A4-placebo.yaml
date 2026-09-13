@@ -1,0 +1,19 @@
+# @package _global_
+# A4-placebo — full system, but a retry is told only "this triple was rejected".
+# Purpose: SEPARATES "the reason helped" FROM "being told it failed helped".
+#
+# Without this arm, a win for A4 over A4-random could come from the failure notice
+# alone rather than from the reason code (Verma 2026, arXiv 2607.26117). Same
+# budget as A4 and A4-random; only the retry prompt differs.
+
+defaults:
+  - /base@_here_
+  - _self_
+
+detect:
+  enabled: true
+verify:
+  enabled: true
+retry:
+  enabled: true
+  arm: placebo           # <- the only difference from A4

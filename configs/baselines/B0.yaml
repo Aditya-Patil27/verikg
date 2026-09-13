@@ -1,3 +1,4 @@
+# @package _global_
 # B0 — Naive one-shot LLM extraction, no checks
 # Purpose: Reproduce the ~30% hallucination baseline
 
