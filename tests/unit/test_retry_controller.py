@@ -479,6 +479,78 @@ def test_runner_counts_anchoring(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# format repair is shared by every arm; arms differ only on content failures
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("arm", list(Arm))
+def test_all_malformed_spends_the_same_budget_in_every_arm(tmp_path: Path, arm: Arm) -> None:
+    results, run, recorder, _ = run_arm(tmp_path, arm, lambda _r: "not json")
+    retries = recorder.requests[1:]
+    assert results["extra_calls"] == results["n_format_repairs"] == 3
+    assert results["n_content_retries"] == 0
+    assert results["terminations"]["budget_exhausted"] == 1  # type: ignore[index]
+    assert all(r.prompt_text.startswith(RETRY_PREFIXES) and MALFORMED_MARK in r.prompt_text for r in retries)
+    assert len({r.seed for r in retries}) == 3 and None not in {r.seed for r in retries}
+    assert all(r.temperature == recorder.requests[0].temperature for r in retries)
+    (traj,) = [orjson.loads(line) for line in (run.path / TRAJECTORIES_FILENAME).read_bytes().splitlines()]
+    assert [s["attempt_index"] for s in traj["steps"]] == [1, 2, 3]
+    assert all(s["format_repair"] and s["prompt_id"].startswith("malformed.v1#") for s in traj["steps"])
+
+
+def test_all_malformed_repair_requests_are_identical_across_arms() -> None:
+    prompts = {}
+    for arm in Arm:
+        rec = Recorder(lambda _r: "not json")
+        process(make_controller(rec, arm=arm, verifiers=[RuleVerifier(["cures"])]))
+        prompts[arm] = [cache_key(r) for r in rec.requests]
+    assert prompts[Arm.TARGETED] == prompts[Arm.PLACEBO] == prompts[Arm.RANDOM]
+
+
+@pytest.mark.parametrize("arm", list(Arm))
+def test_malformed_then_valid_repairs_in_every_arm(arm: Arm) -> None:
+    def respond(req: LLMRequest) -> str:
+        return answer(triple("treats")) if MALFORMED_MARK in req.prompt_text else "not json"
+
+    out = process(make_controller(respond, arm=arm, verifiers=[RuleVerifier(["cures"])]))
+    (chain,) = out.chains
+    assert chain.termination is Termination.REPAIRED
+    assert [s.format_repair for s in chain.steps] == [True]
+    (cand,) = out.candidates
+    assert cand.triggering_reason is ReasonCode.MALFORMED and out.accepted_cand_ids == (cand.cand_id,)
+
+
+@pytest.mark.parametrize("arm", list(Arm))
+def test_malformed_content_retry_is_followed_by_a_format_repair(arm: Arm) -> None:
+    def respond(req: LLMRequest) -> str:
+        if MALFORMED_MARK in req.prompt_text:
+            return answer(triple("treats"))
+        if is_retry(req) or req.seed is not None:
+            return "not json"  # the arm's content retry comes back malformed
+        return answer(triple("cures"))
+
+    out = process(make_controller(respond, arm=arm, verifiers=[RuleVerifier(["cures"])]))
+    (chain,) = out.chains
+    assert [s.format_repair for s in chain.steps] == [False, True]
+    assert chain.termination is Termination.ACCEPTED
+
+
+def test_content_failure_retries_still_differ_by_arm() -> None:
+    def respond(req: LLMRequest) -> str:
+        return answer() if is_retry(req) or req.seed is not None else answer(triple("cures"))
+
+    sent: dict[Arm, LLMRequest] = {}
+    for arm in Arm:
+        rec = Recorder(respond)
+        out = process(make_controller(rec, arm=arm, verifiers=[RuleVerifier(["cures"])]))
+        assert [s.format_repair for s in out.chains[0].steps] == [False]
+        first, sent[arm] = rec.requests
+    detail = "'cures' is not a schema relation"
+    assert detail in sent[Arm.TARGETED].prompt_text
+    assert detail not in sent[Arm.PLACEBO].prompt_text
+    assert "This triple was rejected." in sent[Arm.PLACEBO].prompt_text
+    assert sent[Arm.RANDOM].prompt_text == first.prompt_text and sent[Arm.RANDOM].seed is not None
+
+
+# --------------------------------------------------------------------------- #
 # fuzz: termination, budget and chain integrity
 # --------------------------------------------------------------------------- #
 PREDICATES = ["treats", "cures", "causes", "fixes", "associated_with"]

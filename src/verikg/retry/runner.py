@@ -9,7 +9,9 @@ The matched-budget numbers live in ``results.json``: ``extra_calls`` and
 ``extra_input_tokens``/``extra_output_tokens`` count every retry request *as
 issued*, whether the cache answered or the API did, so two arms are compared on
 the budget they consumed rather than on how warm the cache happened to be.
-``extra_api_calls`` is the uncached subset.
+``extra_api_calls`` is the uncached subset. ``n_format_repairs`` counts the
+attempts that answered a malformed response with the shared format-repair prompt
+(identical in every arm); ``n_content_retries`` counts the rest, where the arms differ.
 """
 
 from __future__ import annotations
@@ -56,7 +58,8 @@ def run_retry(
         (
             "n_passages", "n_malformed_attempt0", "n_candidates_attempt0", "n_failed_attempt0",
             "n_accepted_attempt0", "n_retry_candidates", "n_recovered", "n_final_accepted",
-            "n_anchored", "n_escalated", "extra_calls", "extra_api_calls",
+            "n_anchored", "n_escalated", "n_format_repairs", "n_content_retries",
+            "extra_calls", "extra_api_calls",
             "extra_input_tokens", "extra_output_tokens",
         ),
         0,
@@ -96,6 +99,8 @@ def run_retry(
                     bucket["attempts"] += 1
                     bucket["recoveries"] += int(step.decision == "pass")
                     n["n_anchored"] += int(step.anchored)
+                    n["n_format_repairs"] += int(step.format_repair)
+                    n["n_content_retries"] += int(not step.format_repair)
                     n["extra_calls"] += 1
                     n["extra_api_calls"] += int(not step.cached)
                     n["extra_input_tokens"] += step.input_tokens

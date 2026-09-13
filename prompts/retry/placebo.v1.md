@@ -28,6 +28,11 @@ the actual claim of ADR-006.
 2. **No** reason code, constraint text, or fixing guidance. Not even a hint.
 3. Same output schema and the same escape hatch, so the arms differ only in
    the information given.
+4. **Content failures only.** When a response is malformed (at attempt 0 or
+   later), the placebo arm — like `targeted` and `random` — sends the shared
+   format-repair prompt `prompts/retry/malformed.v1.md` instead of this one.
+   "Your JSON did not parse" is format feedback, not content feedback, so all
+   arms may receive it; it keeps the arms budget-matched after a parse failure.
 
 ## Template
 

@@ -24,6 +24,19 @@ compared at a matched budget (same ``k``, calls and tokens counted per arm):
   seed-distinct request at temperature 0 usually reproduces it. That is why a
   zero resample temperature is refused for this arm.
 
+**The arms differ only on content failures.** When a response is MALFORMED — at
+attempt 0 or at any later attempt — every arm, ``random`` and ``placebo``
+included, sends the same format-repair prompt, ``prompts/retry/malformed.v1.md``.
+"Your JSON did not parse" is format feedback, not content feedback, so every arm
+may receive it; the content reason codes emitted by ``detect``/``verify`` are
+what the arms disagree on. A repair request is arm-independent: same prompt,
+the extractor's own temperature, and an attempt-distinct seed, so a second
+repair is never byte-identical to the first and no arm ends its chain early on a
+cached replay. A repair spends budget like any other attempt, and is flagged
+``format_repair`` in the trajectory so repairs can be reported apart from
+content retries. On an all-malformed model the three arms therefore spend
+exactly the same number of extra calls.
+
 Every attempt that yields a triple is a ``Candidate`` row (``attempt_index``,
 ``retry_of``, ``triggering_reason``) and every judgement a ``Verdict`` row; what
 yields no row (a malformed or empty answer) is still a step in the chain's
@@ -111,8 +124,9 @@ class Termination(StrEnum):
     DUPLICATE_REQUEST = "duplicate_request"
     """The next request would be byte-identical to one this chain already sent.
 
-    Happens after an unusable or malformed answer under a fixed prompt; the cache
+    Happens after an unusable answer under a fixed content prompt; the cache
     would replay the same answer, so another attempt cannot change anything.
+    Never after a malformed answer: format repairs carry an attempt-distinct seed.
     """
     NOT_RETRIED = "not_retried"
     """Per-reason policy gives this reason no retries (FR-6.7), or the failure has no reason code."""
@@ -288,6 +302,9 @@ class AttemptStep:
     decision: str | None = None
     reason_code: ReasonCode | None = None
     anchored: bool = False
+    #: True when this attempt answered a MALFORMED response with the shared
+    #: format-repair prompt, not a content retry under the arm's policy.
+    format_repair: bool = False
 
 
 @dataclass
@@ -337,6 +354,7 @@ class ChainRecord:
                     "decision": s.decision,
                     "reason_code": _code(s.reason_code),
                     "anchored": s.anchored,
+                    "format_repair": s.format_repair,
                 }
                 for s in self.steps
             ],
@@ -387,7 +405,8 @@ class RetryController:
         detectors: Sequence[Detector] = (),
         verifiers: Sequence[Verifier] = (),
     ) -> None:
-        if config.arm is not Arm.RANDOM and prompts is None:
+        if prompts is None:
+            # Every arm needs them: even ``random`` sends the shared format-repair prompt.
             raise ValueError(f"arm={config.arm.value} needs RetryPrompts")
         self._agent = agent
         self._config = config
@@ -522,6 +541,7 @@ class RetryController:
             if result.n_proposed == 0
             else "no_usable",
             n_proposed=result.n_proposed,
+            format_repair=reason is ReasonCode.MALFORMED,
         )
         return result, step
 
@@ -698,13 +718,24 @@ class RetryController:
     ) -> tuple[LLMRequest, str, int | None]:
         base = self._agent.build_request(passage).model_dump()
         cfg = self._config
+        assert self._prompts is not None  # loaded for every arm in __init__
+        if reason is ReasonCode.MALFORMED:
+            # Format repair: identical for every arm (see module docstring). The
+            # extractor's own temperature, plus an attempt-distinct seed so a
+            # second repair is never byte-identical to the first in ANY arm.
+            template = self._prompts.by_reason[ReasonCode.MALFORMED]
+            seed = self._seed(passage, shown, attempt)
+            text = template.render(
+                passage=passage.text, rejected_triple=_render_rejected(shown), detail=detail
+            )
+            request = LLMRequest.model_validate({**base, "prompt_text": text, "seed": seed})
+            return request, template.prompt_id, seed
         if cfg.arm is Arm.RANDOM:
             seed = self._seed(passage, shown, attempt)
             request = LLMRequest.model_validate(
                 {**base, "temperature": cfg.resample_temperature, "seed": seed}
             )
             return request, self._agent.prompt_id, seed
-        assert self._prompts is not None  # checked in __init__
         values = {"passage": passage.text, "rejected_triple": _render_rejected(shown)}
         if cfg.arm is Arm.PLACEBO:
             template = self._prompts.placebo
