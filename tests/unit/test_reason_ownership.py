@@ -91,7 +91,11 @@ def test_every_code_has_a_retry_prompt_on_disk() -> None:
 
 
 def test_retry_prompt_directory_has_no_orphans() -> None:
-    """8 codes, 8 files. An extra template means a code was removed without its prompt."""
+    """8 codes, 8 files, plus the one code-free placebo control (retry arm ``placebo``).
+
+    Any other extra template means a code was removed without its prompt.
+    """
     expected = {(REPO_ROOT / retry_prompt_path(code)).resolve() for code in ReasonCode}
+    expected.add((REPO_ROOT / "prompts" / "retry" / "placebo.v1.md").resolve())
     on_disk = {p.resolve() for p in (REPO_ROOT / "prompts" / "retry").glob("*.md")}
     assert on_disk == expected

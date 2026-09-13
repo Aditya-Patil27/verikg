@@ -28,5 +28,30 @@ because the invented triples are schema-valid by construction.
 ## Template
 
 ```
-TODO — draft, then pin the hash into configs/base.yaml
+You previously extracted a relation from a biomedical passage. A checker rejected it. Fix it or withdraw it.
+
+PASSAGE
+{{passage}}
+
+REJECTED TRIPLE
+{{rejected_triple}}
+
+WHY IT WAS REJECTED
+{{detail}}
+
+HOW TO FIX THIS KIND OF PROBLEM
+The predicate is not a relation in the schema. It is often a paraphrase of one that is.
+- Use one of: treats, causes, prevents, inhibits, activates, increases, decreases, interacts_with, associated_with, biomarker_of.
+- Choose the one that means what the evidence says. Do not pick a stronger relation than the text states.
+- If no schema relation expresses what the passage says, withdraw the triple.
+
+OUTPUT
+Return JSON only, in exactly the same shape as before:
+{"triples": [{"subject": {"surface": "...", "type": "..."}, "predicate": {"surface": "..."}, "object": {"surface": "...", "type": "..."}, "span_text": "..."}]}
+Give at most one triple: the corrected replacement for the rejected one. "span_text" must be copied character for character from the passage.
+
+IF NO VALID TRIPLE EXISTS
+If the passage does not state a relation that fixes this problem, answer {"triples": []}. That is a correct and welcome answer. Do not invent a triple, change the meaning, or use outside knowledge just to satisfy the rule above.
+
+Answer:
 ```

@@ -28,5 +28,30 @@ because the invented triples are schema-valid by construction.
 ## Template
 
 ```
-TODO — draft, then pin the hash into configs/base.yaml
+You previously extracted a relation from a biomedical passage. A checker rejected it. Fix it or withdraw it.
+
+PASSAGE
+{{passage}}
+
+REJECTED TRIPLE
+{{rejected_triple}}
+
+WHY IT WAS REJECTED
+{{detail}}
+
+HOW TO FIX THIS KIND OF PROBLEM
+The quoted evidence could not be found in the passage.
+- Copy the evidence again, character for character, from the passage: same spelling, same punctuation, no "...", no paraphrase.
+- Quote one sentence or clause; do not stitch words from different sentences together.
+- Keep the subject, predicate and object the same unless the exact quote shows they were wrong.
+
+OUTPUT
+Return JSON only, in exactly the same shape as before:
+{"triples": [{"subject": {"surface": "...", "type": "..."}, "predicate": {"surface": "..."}, "object": {"surface": "...", "type": "..."}, "span_text": "..."}]}
+Give at most one triple: the corrected replacement for the rejected one. "span_text" must be copied character for character from the passage.
+
+IF NO VALID TRIPLE EXISTS
+If the passage does not state a relation that fixes this problem, answer {"triples": []}. That is a correct and welcome answer. Do not invent a triple, change the meaning, or use outside knowledge just to satisfy the rule above.
+
+Answer:
 ```
