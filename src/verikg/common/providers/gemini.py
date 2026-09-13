@@ -28,6 +28,7 @@ access logs; a header does not.
 from __future__ import annotations
 
 import os
+import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, Final
@@ -198,6 +199,52 @@ def parse_response(req: LLMRequest, payload: Mapping[str, Any]) -> LLMResponse:
     )
 
 
+#: Fallback when a 429 carries no structured RetryInfo: the human message reads
+#: "... Please retry in 50.019849836s."
+_RETRY_IN_MESSAGE: Final[re.Pattern[str]] = re.compile(r"retry in ([0-9]+(?:\.[0-9]+)?)s", re.IGNORECASE)
+
+#: Added to the server's stated wait. Retrying exactly at the window edge races
+#: the server's own clock and earns a second 429.
+_SERVER_DELAY_MARGIN_S: Final[float] = 1.0
+
+
+def _retry_delay_seconds(response: httpx.Response) -> float | None:
+    """How long Google asked us to wait before retrying, or ``None`` if it didn't say.
+
+    A free-tier 429 states its window twice: a ``google.rpc.RetryInfo`` entry in
+    ``error.details`` (``"retryDelay": "50s"``) and the human-readable message.
+    The structured field is read first. Measured 2026-09-14: ``gemini-3.6-flash``
+    allows 5 requests/minute and asked for ~50 s, which the plain exponential
+    backoff (1+2+4 s) never waited out — the run died on its 7th call.
+    """
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    error = payload.get("error") if isinstance(payload, Mapping) else None
+    if not isinstance(error, Mapping):
+        return None
+    details = error.get("details")
+    if isinstance(details, list):
+        for item in details:
+            if not (
+                isinstance(item, Mapping) and str(item.get("@type", "")).endswith("google.rpc.RetryInfo")
+            ):
+                continue
+            delay = item.get("retryDelay")
+            if isinstance(delay, str) and delay.endswith("s"):
+                try:
+                    return max(0.0, float(delay[:-1]))
+                except ValueError:
+                    pass
+    message = error.get("message")
+    if isinstance(message, str):
+        found = _RETRY_IN_MESSAGE.search(message)
+        if found:
+            return float(found.group(1))
+    return None
+
+
 class GeminiProvider:
     """Gemini AI Studio adapter.
 
@@ -218,6 +265,7 @@ class GeminiProvider:
         max_attempts: int = 4,
         backoff_base_s: float = 1.0,
         max_backoff_s: float = 32.0,
+        max_server_delay_s: float = 120.0,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._api_key = api_key if api_key is not None else _read_api_key()
@@ -225,6 +273,7 @@ class GeminiProvider:
         self._max_attempts = max(1, max_attempts)
         self._backoff_base_s = backoff_base_s
         self._max_backoff_s = max_backoff_s
+        self._max_server_delay_s = max_server_delay_s
         self._sleep = sleep
         self._client = client if client is not None else httpx.Client(timeout=DEFAULT_TIMEOUT)
 
@@ -243,12 +292,18 @@ class GeminiProvider:
         return f"{self._base_url}/models/{model_id}:generateContent"
 
     def _post(self, req: LLMRequest) -> Mapping[str, Any]:
-        """POST with bounded exponential backoff over transient failures only."""
+        """POST with bounded backoff over transient failures only.
+
+        When a retryable response states how long to wait, that wait (plus a small
+        margin, capped at ``max_server_delay_s``) replaces the exponential backoff:
+        retrying sooner only earns another 429, which may itself count as a request.
+        """
         body = build_request_body(req)
         headers = {"x-goog-api-key": self._api_key, "Content-Type": "application/json"}
         last_error: GeminiHTTPError | None = None
 
         for attempt in range(self._max_attempts):
+            server_delay: float | None = None
             try:
                 response = self._client.post(self._url(req.model_id), json=body, headers=headers)
             except httpx.HTTPError as exc:
@@ -271,9 +326,13 @@ class GeminiProvider:
                     # and, on quota-adjacent endpoints, may still be counted.
                     raise error
                 last_error = error
+                server_delay = _retry_delay_seconds(response)
 
             if attempt + 1 < self._max_attempts:
-                self._sleep(min(self._backoff_base_s * (2**attempt), self._max_backoff_s))
+                if server_delay is not None:
+                    self._sleep(min(server_delay + _SERVER_DELAY_MARGIN_S, self._max_server_delay_s))
+                else:
+                    self._sleep(min(self._backoff_base_s * (2**attempt), self._max_backoff_s))
 
         raise GeminiHTTPError(f"giving up after {self._max_attempts} attempt(s); last failure: {last_error}")
 

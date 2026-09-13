@@ -422,6 +422,57 @@ def test_429_is_retried_then_succeeds() -> None:
     assert slept == [1.0, 2.0]  # bounded exponential backoff
 
 
+def google_429(**error: Any) -> httpx.Response:
+    """A free-tier quota error shaped like the one measured on 2026-09-14."""
+    return httpx.Response(429, json={"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", **error}})
+
+
+RETRY_INFO = "type.googleapis.com/google.rpc.RetryInfo"
+
+
+def test_429_waits_as_long_as_google_asks() -> None:
+    """Exponential 1+2+4 s never outlasts a ~50 s free-tier window; the stated delay does."""
+    slept: list[float] = []
+    responses = iter(
+        [
+            google_429(message="Quota exceeded.", details=[{"@type": RETRY_INFO, "retryDelay": "50s"}]),
+            httpx.Response(200, json=ok_payload()),
+        ]
+    )
+    provider = gemini_provider(lambda request: next(responses), sleep=slept.append)
+    assert provider.complete(gemini_request()).input_tokens == 137
+    assert slept == [51.0]  # stated delay plus the 1 s margin
+
+
+def test_retry_delay_falls_back_to_the_error_message() -> None:
+    slept: list[float] = []
+    responses = iter(
+        [
+            google_429(
+                message="Quota exceeded for metric: free_tier_requests, limit: 5. Please retry in 12.5s."
+            ),
+            httpx.Response(200, json=ok_payload()),
+        ]
+    )
+    provider = gemini_provider(lambda request: next(responses), sleep=slept.append)
+    provider.complete(gemini_request())
+    assert slept == [13.5]
+
+
+def test_server_retry_delay_is_capped() -> None:
+    """A pathological hint must not stall an unattended run for an hour."""
+    slept: list[float] = []
+    responses = iter(
+        [
+            google_429(details=[{"@type": RETRY_INFO, "retryDelay": "3600s"}]),
+            httpx.Response(200, json=ok_payload()),
+        ]
+    )
+    provider = gemini_provider(lambda request: next(responses), sleep=slept.append, max_server_delay_s=90.0)
+    provider.complete(gemini_request())
+    assert slept == [90.0]
+
+
 def test_400_is_not_retried() -> None:
     attempts: list[int] = []
 
