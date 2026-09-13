@@ -28,6 +28,41 @@
 ## Maintenance
 <!-- Who fixes errors after release, and how a correction is issued. -->
 
+## BioRED corpus (current working corpus)
+
+- **Source:** NCBI BioRED, https://ftp.ncbi.nlm.nih.gov/pub/lu/BioRED/ — `BIORED.zip`
+  (600 PubMed abstracts). Parsed from `BioRED/{Train,Dev,Test}.BioC.XML`.
+- **Licence:** Public domain — a "United States Government Work" (NCBI README.txt). No
+  restriction on use; the authors ask to be cited.
+- **Citation:** Ling Luo, Po-Ting Lai, Chih-Hsuan Wei, Cecilia N Arighi, Zhiyong Lu.
+  *BioRED: a rich biomedical relation extraction dataset.* Briefings in Bioinformatics,
+  2022, bbac282. https://doi.org/10.1093/bib/bbac282
+- **Build:** `uv run python -m verikg.ingest.biored --raw data/raw/biored --out data/biored`
+  writes `documents.jsonl`, `passages.jsonl`, `reference_relations.jsonl`, `splits.json`.
+  Refuses to overwrite; `--force` deletes the out folder first.
+- **Text and passages:** `Document.text` = title + `"\n"` + abstract, so BioRED's own
+  offsets hold unchanged. One passage per abstract (`psg:pubmed:<PMID>:0`,
+  `whole_abstract.v1`). Trailing whitespace is stripped (19 abstracts).
+- **Counts:** train 400 / dev 100 / test 100 documents (one passage each; mean 1,667.5
+  characters). 20,419 entity mentions, 0 offset mismatches. 6,503 relations
+  (train 4,178 / dev 1,162 / test 1,163): Association 3,387, Positive_Correlation 1,766,
+  Negative_Correlation 1,150, Bind 89, Cotreatment 55, Comparison 39, Drug_Interaction 13,
+  Conversion 4. Novelty: Novel 4,532 / No 1,971.
+- **Splits:** BioRED's own train/dev/test, by `doc_id`, checked disjoint. `smoke` = the 50
+  lowest train PMIDs (numeric sort); never drawn from dev or test.
+- **Reference relations are eval-only (ADR-007).** They are not the `gold` table (no double
+  annotation or kappa round from us). No pipeline component may read
+  `reference_relations.jsonl`.
+
+Caveats:
+- Relations are **document-level**: the two entities are often in different sentences, so
+  a relation may have no single-sentence evidence span.
+- Annotators miss some true relations. A pipeline triple absent from BioRED is not
+  thereby wrong.
+- Entities are concept IDs (NCBI Gene, MeSH, dbSNP, NCBI Taxonomy, Cellosaurus), not
+  UMLS/Wikidata URIs; linking to the project ontology is a separate step.
+- 600 abstracts is small; the dev 500 / test 1,000 targets above are not met by BioRED alone.
+
 ## Known limitations and biases
 
 State these plainly. Reviewers respect stated limitations far more than unstated
