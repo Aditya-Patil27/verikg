@@ -22,7 +22,12 @@ from verikg.common.schemas import Base, CacheRef
 #: no deleting files. Nothing else in the codebase may write to this.
 CACHE_VERSION = 1
 
-Provider = Literal["gemini", "nvidia", "openrouter", "anthropic", "stub"]
+Provider = Literal["gemini", "groq", "nvidia", "openrouter", "anthropic", "stub"]
+
+#: How hard a reasoning model may think before answering. Lower-case on purpose:
+#: it is the spelling both Gemini's ``thinkingLevel`` and the OpenAI-compatible
+#: ``reasoning_effort`` accept, so adapters pass it through untranslated.
+ThinkingLevel = Literal["minimal", "low", "medium", "high"]
 
 
 class LLMRequest(Base):
@@ -43,6 +48,23 @@ class LLMRequest(Base):
     response_format: dict[str, object] | None = Field(
         default=None,
         description="Forced-JSON schema, inlined (D-06). None means free text. Part of the key.",
+    )
+    thinking_level: ThinkingLevel | None = Field(
+        default=None,
+        description=(
+            "Reasoning budget. None means the provider's default. Gemini 3.x Flash cannot switch "
+            "thinking fully off, and thinking tokens are billed as output tokens (D-02), so this "
+            "is a cost knob as much as a quality one. Part of the key: it changes the answer."
+        ),
+    )
+    seed: int | None = Field(
+        default=None,
+        description=(
+            "Sampling seed. None means unseeded. Exists for the A4-random control, which resamples "
+            "the SAME prompt: with an identical request every resample would be a cache hit and "
+            "return the identical response, so each resample carries a distinct seed. It is "
+            "deliberately part of the cache key (the key is the whole model, ADR-021)."
+        ),
     )
 
 

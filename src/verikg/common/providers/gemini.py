@@ -13,8 +13,9 @@ thinking guides):
     header: x-goog-api-key: <key>
 
     request : contents[].parts[].text, systemInstruction.parts[].text,
-              generationConfig.{temperature,maxOutputTokens,topP,
-                                responseMimeType,responseSchema}
+              generationConfig.{temperature,maxOutputTokens,topP,seed,
+                                responseMimeType,responseSchema,
+                                thinkingConfig.thinkingLevel}
     response: candidates[].content.parts[].text, candidates[].finishReason,
               usageMetadata.{promptTokenCount,candidatesTokenCount,
                              thoughtsTokenCount}, modelVersion
@@ -105,6 +106,14 @@ def build_request_body(req: LLMRequest) -> dict[str, Any]:
     }
     if req.top_p is not None:
         generation_config["topP"] = req.top_p
+    if req.seed is not None:
+        generation_config["seed"] = req.seed
+    if req.thinking_level is not None:
+        # Lower-case value, as the thinking guide's REST examples spell it. Not
+        # every model accepts every level (some Flash models bottom out at
+        # "low"); an unsupported one is a 400, which is not retried and fails
+        # loudly rather than silently thinking at a different budget.
+        generation_config["thinkingConfig"] = {"thinkingLevel": req.thinking_level}
     if req.response_format is not None:
         # D-06: schema-constrained decoding. Both fields are required — the MIME
         # type alone yields JSON of any shape, the schema alone is ignored.

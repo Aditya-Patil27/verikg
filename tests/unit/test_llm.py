@@ -302,6 +302,24 @@ def test_build_request_body_with_response_format() -> None:
     assert body["systemInstruction"] == {"parts": [{"text": "You extract triples."}]}
 
 
+def test_build_request_body_omits_thinking_and_seed_by_default() -> None:
+    """Unset means provider default; sending a value would silently change the budget."""
+    config = build_request_body(gemini_request())["generationConfig"]
+    assert "thinkingConfig" not in config
+    assert "seed" not in config
+
+
+def test_build_request_body_with_thinking_level_and_seed() -> None:
+    config = build_request_body(gemini_request(thinking_level="minimal", seed=42))["generationConfig"]
+    assert config["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    assert config["seed"] == 42
+
+
+def test_seed_zero_is_sent_not_dropped() -> None:
+    """0 is a real seed; a truthiness check would quietly drop it."""
+    assert build_request_body(gemini_request(seed=0))["generationConfig"]["seed"] == 0
+
+
 def test_request_targets_the_generate_content_endpoint_with_a_header_key() -> None:
     seen: list[httpx.Request] = []
 

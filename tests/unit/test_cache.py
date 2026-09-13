@@ -34,6 +34,10 @@ _MUTATIONS: dict[str, Any] = {
     "max_tokens": 512,
     "top_p": 0.9,
     "response_format": {"type": "json_schema", "schema": {"type": "object"}},
+    # Keyed on purpose: a different thinking budget is a different answer, and the
+    # A4-random control relies on distinct seeds producing distinct cache entries.
+    "thinking_level": "low",
+    "seed": 7,
 }
 
 
