@@ -11,13 +11,15 @@ run:
   max_cost_usd: 5.0       # hard cap; the cost meter aborts the run (ADR-010)
 
 llm:
-  provider: gemini        # ADR-019: free-tier hosted models only
-  model_id: gemini-3.6-flash  # D-01: stable, free, forced JSON. Confirm modelVersion on the first live call
-  temperature: 0.0        # ADR-009. Google advises 1.0 for Gemini 3 — check the smoke run for looping
-  max_tokens: 2048
-  thinking_level: minimal # Gemini 3.x thinking can't be off; tokens bill as output. null = provider default
-  calls_per_minute: 10    # conservative; Google no longer publishes free-tier limits — read AI Studio
-  calls_per_day: null     # set from AI Studio's real daily cap before a long run
+  # D-01, decided 2026-09-14. gemini-3.6-flash was dropped: its free tier measured
+  # 5 requests/min and 20 requests/day, too few to finish the experiments by Sep 30.
+  provider: groq          # ADR-019: free-tier hosted models only, one provider per run
+  model_id: openai/gpt-oss-120b  # exact Groq model id. Confirm the response's `model` on the first live call
+  temperature: 0.0        # ADR-009: required for the response cache to be sound. Groq allows 0.0-2.0
+  max_tokens: 2048        # reasoning tokens count inside this budget on gpt-oss
+  thinking_level: low     # gpt-oss accepts low | medium | high only (Groq docs, 2026-09-14). low saves tokens
+  calls_per_minute: 3     # Groq free tier: 30 RPM, but 8K tokens/min binds first. Measured 2026-09-14: ~1.8K tokens/call on a 717-char abstract (848 output, mostly reasoning); ~2.1K at the 1,667-char average
+  calls_per_day: 90       # Groq free tier: 1K RPD, but 200K tokens/day binds first at ~2.1K tokens/call. Per process only
   cache: true
 
 extract:
