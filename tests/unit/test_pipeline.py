@@ -149,3 +149,19 @@ def test_verify_without_retry_runs_at_k0(tmp_path: Path) -> None:
         tmp_path, compose_config(ABLATIONS / "A3.yaml", STUB_JUDGES), StubProvider(responder=responder)
     )
     assert results["k"] == 0
+
+
+def test_cli_turns_provider_failures_into_exit_4(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A provider that keeps failing is a clean stop with a next step, not a traceback."""
+    from typer.testing import CliRunner
+
+    from verikg.cli import app
+    from verikg.common.providers.gemini import GeminiHTTPError
+
+    def refuse(*_args: object, **_kwargs: object) -> dict[str, object]:
+        raise GeminiHTTPError("generateContent returned HTTP 429: quota")
+
+    monkeypatch.setattr("verikg.pipeline.run_pipeline", refuse)
+    result = CliRunner().invoke(app, ["run", "--config", str(B0)])
+    assert result.exit_code == 4
+    assert "re-run the same command" in result.output

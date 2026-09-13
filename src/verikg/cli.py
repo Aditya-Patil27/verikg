@@ -24,6 +24,9 @@ _EXIT_INVALID_ROWS = 1
 _EXIT_USAGE = 2
 #: Not a failure: today's free-tier quota is spent. Re-launch tomorrow (D-04).
 _EXIT_DAILY_LIMIT = 3
+#: The provider kept failing after its own retries (e.g. a rate limit that would
+#: not lift). Answers received before that are cached; re-running replays them.
+_EXIT_PROVIDER = 4
 
 #: Module-level singleton: a Typer call in a default with a mutable annotation
 #: trips ruff's B008. Hoisting it is the fix bugbear itself recommends.
@@ -43,6 +46,8 @@ def run(
 ) -> None:
     """Execute one pipeline run and print its results.json."""
     # Imported here so `verikg validate` does not pay Hydra's import time.
+    from verikg.common.providers.gemini import GeminiError
+    from verikg.common.providers.openai_compat import OpenAICompatError
     from verikg.common.ratelimit import DailyLimitReached
     from verikg.pipeline import compose_config, run_pipeline
 
@@ -59,6 +64,13 @@ def run(
         # tomorrow replays it for free (D-04). results.json was not written.
         typer.echo(f"stopped: {exc}", err=True)
         raise typer.Exit(_EXIT_DAILY_LIMIT) from exc
+    except (GeminiError, OpenAICompatError) as exc:
+        # The run directory is left without results.json, i.e. incomplete. Every
+        # answer received so far is in the response cache, so re-running the same
+        # command starts a fresh run that replays them without spending quota.
+        typer.echo(f"provider error: {exc}", err=True)
+        typer.echo("answers received so far are cached; re-run the same command to continue.", err=True)
+        raise typer.Exit(_EXIT_PROVIDER) from exc
     typer.echo(orjson.dumps(results, option=orjson.OPT_INDENT_2).decode("utf-8"))
 
 
@@ -93,6 +105,31 @@ def validate(
     with target.open("r", encoding="utf-8", newline="\n") as fh:
         rows = sum(1 for line in fh if line.strip())
     typer.echo(f"OK: {rows} row(s) in {target} are valid {table}")
+
+
+@app.command("eval")
+def eval_run(
+    run_dir: str = typer.Argument(..., help="A run directory, e.g. runs/run_2026_09_13_4aef04"),
+    data_root: str = typer.Option(
+        "data/biored", "--data", help="Directory with splits.json and reference_relations.jsonl."
+    ),
+    force: bool = typer.Option(False, "--force", help="Overwrite an existing eval_pair_match.json."),
+) -> None:
+    """Score a run with the entity-pair match metric; write RUN_DIR/eval_pair_match.json."""
+    from verikg.eval.pair_match import OUTPUT_FILENAME, format_summary, score_run, write_report
+
+    target = Path(run_dir)
+    if (target / OUTPUT_FILENAME).exists() and not force:
+        typer.echo(f"error: {target / OUTPUT_FILENAME} already exists; pass --force to overwrite", err=True)
+        raise typer.Exit(_EXIT_USAGE)
+    try:
+        report = score_run(target, Path(data_root))
+        path = write_report(target, report, force=force)
+    except (ValueError, FileNotFoundError, FileExistsError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(_EXIT_USAGE) from exc
+    typer.echo(format_summary(report))
+    typer.echo(f"\nwrote {path}")
 
 
 if __name__ == "__main__":
