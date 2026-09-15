@@ -31,7 +31,7 @@ from verikg.common.providers.openai_compat import (
 )
 from verikg.extract.agent import EXTRACTION_SCHEMA
 
-KEY = "gsk_TOTALLY-NOT-A-REAL-KEY"
+KEY = "gsk_TOTALLY-NOT-A-REAL-KEY"  # nosemgrep: generic-api-key
 MODEL = "openai/gpt-oss-120b"
 
 
