@@ -7,10 +7,10 @@ Adding a 9th code is an ADR-level decision, not a commit.
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class ReasonCode(str, Enum):
+class ReasonCode(StrEnum):
     """Why a candidate triple was rejected. Emitted by ``detect`` and ``verify``."""
 
     NO_SPAN_SUPPORT = "NO_SPAN_SUPPORT"
