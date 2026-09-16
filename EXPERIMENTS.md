@@ -14,6 +14,8 @@ Week 24. Fill it at the time, not later.
 | run_2026_09_13_a08451 | 2026-09-13 | `cfg:3700f457ba18` | B0 | smoke | exact | 10.9% | 4.2% | 3.7% | 0 | 56.4k/30.8k tok | extract.v1 baseline; 34% of extracted entities wrap mentions in descriptive phrases |
 | run_2026_09_13_a08451 | 2026-09-13 | `cfg:3700f457ba18` | B0 | smoke | relaxed | 12.4% | 4.8% | 3.7% | 0 | 56.4k/30.8k tok | relaxed matcher (+1.5% P, +0.6% R over exact) |
 | run_2026_09_13_a08451 | 2026-09-13 | `cfg:3700f457ba18` | B0 | smoke | contains | 48.8% | 21.5% | 3.7% | 0 | 56.4k/30.8k tok | lenient upper bound capturing wrapped mentions |
+| run_2026_09_16_85bc74 | 2026-09-16 | `cfg:264c58eb5b2d` | retry:random | smoke | — | — | — | — | — | — | A4-random wiring check; stub LLM + stub judges (research_grade: false) |
+| run_2026_09_16_b67535 | 2026-09-16 | `cfg:f03755f36510` | retry:targeted | smoke | — | — | — | — | — | 156.2k/2.0k tok | A4 targeted wiring check; stub LLM + stub judges (research_grade: false) |
 
 <!-- END GENERATED -->
 

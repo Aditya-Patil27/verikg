@@ -8,10 +8,10 @@ the generation markers (ADR-015, Guide §12.5).
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
 import json
-from pathlib import Path
 import re
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -30,7 +30,9 @@ TABLE_HEADER = (
 def parse_existing_notes(content: str) -> dict[tuple[str, str], str]:
     """Extract existing (run_id, matcher) -> notes mapping from EXPERIMENTS.md."""
     notes: dict[tuple[str, str], str] = {}
-    pattern = re.compile(r"^\|\s*([a-zA-Z0-9_-]+)\s*\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|\s*([^|]*)\s*\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|\s*([^|]*)\s*\|$")
+    pattern = re.compile(
+        r"^\|\s*([a-zA-Z0-9_-]+)\s*\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|\s*([^|]*)\s*\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|\s*([^|]*)\s*\|$"
+    )
     for line in content.splitlines():
         match = pattern.match(line.strip())
         if match:
@@ -113,14 +115,38 @@ def build_rows(existing_notes: dict[tuple[str, str], str]) -> list[str]:
                         (run_id, m_name),
                         existing_notes.get((run_id, ""), ""),
                     )
-                    rows.append(
-                        f"| {run_id} | {date_str} | `{config_hash}` | {system} | {split} | {m_name} | {p_str} | {r_str} | {halluc_str} | {k_consumed} | {cost_str} | {note} |"
-                    )
+                    cols = [
+                        run_id,
+                        date_str,
+                        f"`{config_hash}`",
+                        system,
+                        split,
+                        m_name,
+                        p_str,
+                        r_str,
+                        halluc_str,
+                        str(k_consumed),
+                        cost_str,
+                        note,
+                    ]
+                    rows.append(f"| {' | '.join(cols)} |")
         else:
             note = existing_notes.get((run_id, "—"), existing_notes.get((run_id, ""), ""))
-            rows.append(
-                f"| {run_id} | {date_str} | `{config_hash}` | {system} | {split} | — | — | — | {halluc_str} | {k_consumed} | {cost_str} | {note} |"
-            )
+            cols = [
+                run_id,
+                date_str,
+                f"`{config_hash}`",
+                system,
+                split,
+                "—",
+                "—",
+                "—",
+                halluc_str,
+                str(k_consumed),
+                cost_str,
+                note,
+            ]
+            rows.append(f"| {' | '.join(cols)} |")
 
     return rows
 
@@ -133,11 +159,7 @@ def update_experiments_file(check_only: bool = False) -> bool:
     existing_notes = parse_existing_notes(content)
     rows = build_rows(existing_notes)
 
-    if not rows:
-        table_body = "| _(no runs yet)_ | | | | | | | | | | | |\n"
-    else:
-        table_body = "\n".join(rows) + "\n"
-
+    table_body = "| _(no runs yet)_ | | | | | | | | | | | |\n" if not rows else "\n".join(rows) + "\n"
     new_section = f"{MARKER_BEGIN}\n\n{TABLE_HEADER}{table_body}\n{MARKER_END}"
 
     pattern = re.compile(
