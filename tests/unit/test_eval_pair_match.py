@@ -79,6 +79,25 @@ def test_relaxed_matches_plural_that_exact_misses() -> None:
     assert score_passage(cands, rels, normalize_relaxed).n_candidates_matched == 1
 
 
+def test_contains_matches_a_mention_wrapped_in_a_longer_phrase() -> None:
+    rels = [rel(ASPIRIN, HEADACHE)]
+    cands = [("low-dose aspirin", "tension headache")]
+    assert score_passage(cands, rels, normalize_exact).n_candidates_matched == 0
+    assert score_passage(cands, rels, normalize_exact, contains=True).n_candidates_matched == 1
+
+
+def test_contains_needs_whole_words_and_skips_very_short_mentions() -> None:
+    rels = [rel(("C9", ["NO", "nitric oxide"]), HEADACHE), rel(("C1", ["ASA"]), FEVER)]
+
+    def matched(subject: str, obj: str) -> int:
+        return score_passage([(subject, obj)], rels, normalize_exact, contains=True).n_candidates_matched
+
+    assert matched("vasa recta", "fever") == 0  # "asa" inside "vasa" is not a whole word
+    assert matched("NO synthase", "headache") == 0  # "no" is too short to look for inside a phrase
+    assert matched("inhaled nitric oxide", "headache") == 1  # the full name still hits
+    assert matched("NO", "headache") == 1  # an exact short symbol still matches by equality
+
+
 # --------------------------------------------------------------------------- #
 # Per-passage scoring
 # --------------------------------------------------------------------------- #
@@ -189,15 +208,32 @@ def test_rates_bounded_and_ci_brackets_point(scores: list[PassageScore], seed: i
         assert 0.0 <= low <= value <= high <= 1.0
 
 
-SURFACES = st.sampled_from(["aspirin", "ASA", "headache", "Headaches", "fever", "HNF-6", "hnf 6", "x"])
+SURFACES = st.sampled_from(
+    [
+        "aspirin",
+        "ASA",
+        "headache",
+        "Headaches",
+        "fever",
+        "HNF-6",
+        "hnf 6",
+        "x",
+        "low-dose aspirin",
+        "tension headache",
+    ]
+)
 
 
 @settings(max_examples=100, deadline=None)
 @given(st.lists(st.tuples(SURFACES, SURFACES), max_size=8))
 def test_score_passage_counts_stay_consistent(cands: list[tuple[str, str]]) -> None:
     rels = [rel(ASPIRIN, HEADACHE), rel(("G1", ["HNF-6"]), FEVER)]
-    for normalize in (normalize_exact, normalize_relaxed):
-        s = score_passage(cands, rels, normalize)
+    for normalize, contains in (
+        (normalize_exact, False),
+        (normalize_relaxed, False),
+        (normalize_exact, True),
+    ):
+        s = score_passage(cands, rels, normalize, contains=contains)
         assert 0 <= s.n_candidates_matched + s.n_same_entity <= s.n_candidates
         assert 0 <= s.n_pairs_matched <= s.n_pairs <= s.n_candidates
         assert 0 <= s.n_relations_matched <= s.n_relations
@@ -270,7 +306,7 @@ def test_score_run_end_to_end(run_env: tuple[Path, Path]) -> None:
     assert (exact["pair_precision"]["matched"], exact["pair_precision"]["total"]) == (2, 3)
     assert (exact["relation_recall"]["matched"], exact["relation_recall"]["total"]) == (1, 2)
     assert exact["relation_recall"]["value"] == 0.5
-    assert set(report["matchers"]) == {"exact", "relaxed"}
+    assert set(report["matchers"]) == {"exact", "relaxed", "contains"}
     assert "embedding" in report["matchers_not_implemented"]
     assert report["bootstrap"] == {
         "unit": "passage", "method": "percentile", "confidence": 0.95, "resamples": 200, "seed": 7,

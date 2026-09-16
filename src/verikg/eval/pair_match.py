@@ -5,8 +5,9 @@ entities of some BioRED relation in the SAME passage, in either order. The
 predicate is ignored for now; a stricter predicate-type match comes later.
 
 A term matches an entity when its normalised surface equals the normalised form
-of any of that entity's mentions in the passage. Two matchers are implemented
-and always reported side by side (ADR-008):
+of any of that entity's mentions in the passage (``contains`` also accepts a
+mention inside a longer term). Three matchers are implemented and always
+reported side by side (ADR-008):
 
 ``exact``
     ``casefold`` -> collapse every whitespace run to one space -> strip leading
@@ -19,6 +20,16 @@ and always reported side by side (ADR-008):
     ``s``. So ``"HNF-6" == "HNF 6" == "hnf6"`` and ``"tumors" == "tumor"``, but
     ``"illness"`` and short symbols like ``"cas"`` are left alone. Both sides
     (triple surface and mention) go through the same function.
+
+``contains``
+    ``exact`` normalisation on both sides; a term ALSO hits an entity when one of
+    that entity's mentions (at least 3 characters after normalisation) occurs
+    inside the term as a whole-word phrase. So ``"phenylephrine-induced
+    hypertension"`` hits ``hypertension`` and ``"new allele at the arylsulfatase A
+    (ARSA) locus"`` hits ``ARSA``. Lenient by design — ``"residual ARSA activity"``
+    hits the gene — so it is an upper bound next to ``exact``, never a
+    replacement. Added after the first real B0 run, where 34% of entity names
+    wrapped a BioRED mention in a longer phrase.
 
 An embedding matcher is out of scope for now and is reported as such.
 
@@ -77,10 +88,13 @@ __all__ = [
     "write_report",
 ]
 
-METRIC_VERSION = "entity_pair_match.v1"
+METRIC_VERSION = "entity_pair_match.v2"
 OUTPUT_FILENAME = "eval_pair_match.json"
 DEFAULT_RESAMPLES = 1000
 CONFIDENCE = 0.95
+#: Shortest normalised mention the ``contains`` matcher looks for inside a term.
+#: Two-letter symbols ("NO", "II") would hit almost any phrase.
+_MIN_CONTAINED_MENTION = 3
 
 _WHITESPACE = re.compile(r"\s+")
 #: ASCII punctuation plus the typographic quotes/primes an LLM likes to emit.
@@ -106,18 +120,32 @@ def normalize_relaxed(surface: str) -> str:
 
 Normalizer = Callable[[str], str]
 
-#: Matcher name -> (normaliser, one-line definition embedded in the report).
-MATCHERS: dict[str, tuple[Normalizer, str]] = {
+#: Matcher name -> (normaliser, also match mentions contained inside a term?,
+#: one-line definition embedded in the report).
+MATCHERS: dict[str, tuple[Normalizer, bool, str]] = {
     "exact": (
         normalize_exact,
+        False,
         "casefold; collapse whitespace; strip leading/trailing punctuation and quotes",
     ),
     "relaxed": (
         normalize_relaxed,
+        False,
         "exact, then delete all whitespace and hyphens/dashes, then drop one trailing 's' "
         "if the result is longer than 3 chars and does not end in 'ss'",
     ),
+    "contains": (
+        normalize_exact,
+        True,
+        "exact, and a term also hits an entity when one of its mentions (>= 3 chars) occurs "
+        "inside the term as a whole-word phrase; a lenient upper bound",
+    ),
 }
+
+
+def _contains_phrase(term: str, mention: str) -> bool:
+    """``mention`` occurs in ``term`` with no word character directly before or after it."""
+    return re.search(rf"(?<!\w){re.escape(mention)}(?!\w)", term) is not None
 
 
 # --------------------------------------------------------------------------- #
@@ -144,8 +172,14 @@ def score_passage(
     candidates: Sequence[tuple[str, str]],
     relations: Sequence[ReferenceRelation],
     normalize: Normalizer,
+    *,
+    contains: bool = False,
 ) -> PassageScore:
-    """Score one passage. ``candidates`` are raw ``(subject_surface, object_surface)`` pairs."""
+    """Score one passage. ``candidates`` are raw ``(subject_surface, object_surface)`` pairs.
+
+    ``contains=True`` is the ``contains`` matcher: a term also hits every entity
+    whose mention occurs inside it as a whole-word phrase.
+    """
     by_surface: dict[str, set[EntityKey]] = defaultdict(set)
     pairs: list[frozenset[EntityKey]] = []
     self_excluded = 0
@@ -163,10 +197,25 @@ def score_passage(
     distinct_pairs = set(pairs)
     empty: frozenset[EntityKey] = frozenset()
 
+    def hits(term: str) -> set[EntityKey]:
+        """Entities a normalised term hits under this matcher."""
+        if not term:
+            return set()
+        found = set(by_surface.get(term, empty))
+        if contains:
+            for mention, keys in by_surface.items():
+                if (
+                    len(mention) >= _MIN_CONTAINED_MENTION
+                    and mention != term
+                    and _contains_phrase(term, mention)
+                ):
+                    found |= keys
+        return found
+
     def match(ns: str, no: str) -> tuple[set[frozenset[EntityKey]], bool]:
         """Relations this normalised (subject, object) matches, and whether it is same-entity."""
-        hits_s = by_surface.get(ns, empty) if ns else empty
-        hits_o = by_surface.get(no, empty) if no else empty
+        hits_s = hits(ns)
+        hits_o = hits(no)
         found: set[frozenset[EntityKey]] = set()
         if ns != no:
             for pair in distinct_pairs:
@@ -286,6 +335,8 @@ NOTES = [
     "BioRED relations are document-level; the two entities can sit in different sentences.",
     "Mention matching is surface-only, against the entity's mention strings in that abstract; "
     "no ontology IDs or linking are used.",
+    "The contains matcher is lenient (a phrase like 'residual ARSA activity' hits the gene ARSA): "
+    "read it as an upper bound next to exact, not as the headline number.",
     "Embedding matcher not implemented yet (out of scope for this version).",
     "All candidate rows are scored, retry attempts included.",
 ]
@@ -356,8 +407,10 @@ def score_run(run_dir: Path, data_root: Path) -> dict[str, Any]:
 
     indices = bootstrap_indices(len(passage_ids), resamples, seed)
     per_matcher: dict[str, Any] = {}
-    for name, (normalize, definition) in MATCHERS.items():
-        scores = [score_passage(by_passage[p], relations[p], normalize) for p in passage_ids]
+    for name, (normalize, contains, definition) in MATCHERS.items():
+        scores = [
+            score_passage(by_passage[p], relations[p], normalize, contains=contains) for p in passage_ids
+        ]
         total, point, cis = _sum(scores), metrics(scores), bootstrap_cis(scores, indices)
         counts = {
             "triple_precision": (total.n_candidates_matched, total.n_candidates),
