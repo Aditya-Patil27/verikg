@@ -5,55 +5,52 @@
 See: .planning/PROJECT.md (updated 2026-08-19)
 
 **Core value:** Targeted retry must beat untargeted resampling at matched budget.
-**Current focus:** Phase 1 — Week 1, unblock and decide
-**Scope:** Aditya Patil's slice only. The other four members' work is tracked as blockers.
+**Current focus:** Phase 5 — Week 5, Experiments and freeze (headline comparison)
+**Scope:** Aditya Patil's slice only. Teammates' detector and validator run as stubs.
 
 ## ⚠️ DEADLINE: 2026-09-30 — HARD
 
-Whole project plus paper. **6 weeks from 2026-08-19.**
-
-This supersedes the master guide's 26-week calendar, which ends 2027-02-07. The guide remains
-authoritative on *what the system is* (§1-§5, §7). It is **no longer authoritative on dates.**
+Whole project plus paper. **14 days remaining from 2026-09-16.**
 
 ## Current Position
 
-Phase: 1 of 6 (Week 1 — Unblock and decide)
-Plan: 0 of 4 in current phase
-Status: Blocked — waiting on B-06 (smoke corpus), needed 2026-08-21
-Last activity: 2026-08-19 — roadmap recompressed from 26 weeks to 6
+Phase: 5 of 6 (Week 5 — Experiments and freeze)
+Plan: 0 of 3 in Phase 5 (11 of 21 plans completed across Phases 1–3)
+Status: Active — Phases 1–3 complete (304 tests green); B0 baseline smoke evaluated; Phase 4 in stub fallback
+Last activity: 2026-09-16 — B0 evaluated, lenient contains matcher added, extract.v2 drafted
 
-Progress: [░░░░░░░░░░] 0% (0 of 21 plans across 6 phases)
+Progress: [█████░░░░░] 52% (11 of 21 plans across 6 phases)
 
-**Days remaining: 42.** Zero implementation code exists — `src/verikg/` is empty stubs.
+**Days remaining: 14.** All core modules in Aditya's slice (cache, extract, retry, eval) are implemented and green.
 
 ## Week calendar
 
-| Phase | Week | Dates | Aditya delivers | Checkpoint |
+| Phase | Week | Dates | Aditya delivers | Status |
 |---|---|---|---|---|
-| 1 | W1 | Aug 19-25 | Cache + cost meter; **all Hard decisions made**; reason codes frozen | One cached call end-to-end |
-| 2 | W2 | Aug 26-Sep 1 | Extraction agent, `B0` baseline | First hallucination-rate number |
-| 3 | W3 | Sep 2-8 | Retry controller, retry prompts, `A4-random` — against stubs | Fuzz test green |
-| 4 | W4 | Sep 9-15 | Real detector/validator wired; annotation hours | Loop runs on real components |
-| 5 | W5 | Sep 16-22 | `k` sweep, headline comparison | **GO / DESCOPE CALL** |
-| 6 | W6 | Sep 23-30 | Paper from `paper/NOTES.md`; submission package | **DELIVERY** |
+| 1 | W1 | Aug 19-25 | Cache + cost meter; all Hard decisions made; reason codes frozen | **DONE** (commit `c9bbb5d`) |
+| 2 | W2 | Aug 26-Sep 1 | Extraction agent, `B0` baseline, BioRED ingest | **DONE** (run `run_2026_09_13_a08451`) |
+| 3 | W3 | Sep 2-8 | Retry controller, retry prompts, `A4-random` — against stubs | **DONE** (commit `9e1deb3`, `ef22045`) |
+| 4 | W4 | Sep 9-15 | Real detector/validator wired; annotation hours | **Stub fallback** (blocked on Prathmesh/Priyansh) |
+| 5 | W5 | Sep 16-22 | `k` sweep, headline comparison | **IN PROGRESS** (Week 5 checkpoint: Sep 22) |
+| 6 | W6 | Sep 23-30 | Paper from `paper/NOTES.md`; submission package | **PENDING** |
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 0
-- Average duration: —
-- Total execution time: 0 h
+- Total plans completed: 11 / 21
+- Test coverage: 304 passed unit & property tests
+- Benchmark runs: `run_2026_09_13_a08451` (B0 smoke: Exact P=10.9%, R=4.2%; Relaxed P=12.4%, R=4.8%; Contains P=48.8%, R=21.5%)
 
 **By Phase:**
 
-| Phase | Week | Plans | Done | Module tags |
+| Phase | Week | Plans | Done | Status |
 |-------|---|-------|------|------|
-| 1 | W1 | 4 | 0 | `[cache]` `[prompts]` `[exp]` `[admin]` |
-| 2 | W2 | 4 | 0 | `[extract]` `[prompts]` `[cache]` `[exp]` `[paper]` |
-| 3 | W3 | 3 | 0 | `[retry]` `[prompts]` `[exp]` |
-| 4 | W4 | 3 | 0 | `[retry]` `[exp]` `[shared]` |
-| 5 | W5 | 3 | 0 | `[exp]` `[paper]` |
-| 6 | W6 | 4 | 0 | `[paper]` `[admin]` `[shared]` |
+| 1 | W1 | 4 | 4 | Complete (`[cache]`, `[prompts]`, `[common]`) |
+| 2 | W2 | 4 | 4 | Complete (`[extract]`, `[ingest]`, `[eval]`) |
+| 3 | W3 | 3 | 3 | Complete (`[retry]`, `[prompts]`) |
+| 4 | W4 | 3 | 0 | Blocked on external B-01/B-02/B-03 (stub judges operational) |
+| 5 | W5 | 3 | 0 | In progress (`[exp]`, `[paper]`) |
+| 6 | W6 | 4 | 0 | Pending (`[paper]`, `[admin]`) |
 
 **Recent Trend:** no execution history yet.
 
