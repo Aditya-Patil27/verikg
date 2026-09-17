@@ -29,7 +29,9 @@ extract:
 detect:
   enabled: false
   backend: nli_zeroshot   # nli_zeroshot | encoder_finetuned | llm_judge (ADR-004) | stub
-  threshold: 0.5          # tune on dev ONLY
+  threshold: 0.5          # P(entailment) at or above which a triple passes. Tune on dev ONLY
+  model_id: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli   # any NLI checkpoint with an `entailment` label
+  device: auto            # auto | cpu | cuda. auto takes CUDA when present
   stub_fail_rate: 0.2     # backend=stub only. Wiring runs — never paper numbers
 
 verify:

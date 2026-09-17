@@ -112,9 +112,22 @@ def test_b0_results_are_research_grade(tmp_path: Path) -> None:
     assert results["judges"] == {"detect": None, "verify": None}
 
 
-def test_unimplemented_judge_backends_are_refused_before_any_run(tmp_path: Path) -> None:
+def test_the_unimplemented_verifier_is_refused_before_any_run(tmp_path: Path) -> None:
+    """A4 composes verify.backend=shacl, and FR-5 has no implementation yet."""
     make_corpus(tmp_path / "data")
     cfg = compose_config(ABLATIONS / "A4.yaml", ["llm.provider=stub"])
+    with pytest.raises(NotImplementedError, match=r"verify\.backend"):
+        run_in(tmp_path, cfg, StubProvider())
+    assert not (tmp_path / "runs").exists()
+
+
+def test_an_unknown_detector_backend_is_refused_rather_than_stubbed(tmp_path: Path) -> None:
+    """Falling back to a stub here would put invented verdicts in a results table."""
+    make_corpus(tmp_path / "data")
+    cfg = compose_config(
+        ABLATIONS / "A4.yaml",
+        ["llm.provider=stub", "detect.backend=llm_judge", "verify.backend=stub"],
+    )
     with pytest.raises(NotImplementedError, match=r"detect\.backend"):
         run_in(tmp_path, cfg, StubProvider())
     assert not (tmp_path / "runs").exists()

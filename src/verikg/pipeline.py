@@ -41,7 +41,15 @@ from verikg.retry.controller import RetryConfig, RetryController, RetryPrompts
 from verikg.retry.judges import Detector, StubDetector, StubVerifier, Verifier
 from verikg.retry.runner import run_retry
 
-__all__ = ["REPO_ROOT", "STUB_BACKEND", "build_judges", "compose_config", "load_passages", "run_pipeline"]
+__all__ = [
+    "NLI_BACKEND",
+    "REPO_ROOT",
+    "STUB_BACKEND",
+    "build_judges",
+    "compose_config",
+    "load_passages",
+    "run_pipeline",
+]
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[2]
 CONFIG_DIR: Final[Path] = REPO_ROOT / "configs"
@@ -49,6 +57,8 @@ CONFIG_DIR: Final[Path] = REPO_ROOT / "configs"
 #: The only judge backend that exists today. The real detector (B-03) and schema
 #: validator (B-01/B-02) are teammates' components that have not landed.
 STUB_BACKEND: Final[str] = "stub"
+#: ADR-004 fallback detector, real as of 2026-09-17.
+NLI_BACKEND: Final[str] = "nli_zeroshot"
 
 
 def compose_config(config: str | Path, overrides: Sequence[str] = ()) -> dict[str, Any]:
@@ -104,20 +114,35 @@ def build_judges(cfg: Mapping[str, Any]) -> tuple[list[Detector], list[Verifier]
     """The enabled judges — stubs only, and only when asked for by name.
 
     Silently substituting a stub for a missing real component would put invented
-    verdicts into a results table that looks real. So any backend other than
-    ``stub`` refuses to run, and :func:`run_pipeline` stamps every stub-judged
-    result ``research_grade: false``.
+    verdicts into a results table that looks real. So an unknown backend refuses
+    to run, and :func:`run_pipeline` stamps any result with a stub still in the
+    loop ``research_grade: false`` — including a real detector beside a stub
+    verifier.
     """
     detectors: list[Detector] = []
     verifiers: list[Verifier] = []
     detect, verify = cfg["detect"], cfg["verify"]
     if detect["enabled"]:
-        if detect.get("backend") != STUB_BACKEND:
-            raise NotImplementedError(
-                f"detect.backend={detect.get('backend')!r} is not implemented yet (blocker B-03). "
-                "Pass detect.backend=stub for a wiring run."
+        backend = detect.get("backend")
+        if backend == STUB_BACKEND:
+            detectors.append(StubDetector(fail_rate=float(detect.get("stub_fail_rate", 0.2))))
+        elif backend == NLI_BACKEND:
+            # Imported here, not at module scope: torch and transformers are the
+            # optional `detect` extra, and extraction-only installs do without.
+            from verikg.detect.nli import DEFAULT_MODEL_ID, NLIDetector
+
+            detectors.append(
+                NLIDetector(
+                    threshold=float(detect.get("threshold", 0.5)),
+                    model_id=str(detect.get("model_id") or DEFAULT_MODEL_ID),
+                    device=str(detect.get("device") or "auto"),
+                )
             )
-        detectors.append(StubDetector(fail_rate=float(detect.get("stub_fail_rate", 0.2))))
+        else:
+            raise NotImplementedError(
+                f"detect.backend={backend!r} is not implemented. "
+                f"Use {NLI_BACKEND!r} for the real detector, or {STUB_BACKEND!r} for a wiring run."
+            )
     if verify["enabled"]:
         if verify.get("backend") != STUB_BACKEND:
             raise NotImplementedError(

@@ -16,6 +16,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# ADR-004 detector. Optional because extraction and evaluation do not need a
+# deep-learning stack; install with `uv sync --extra detect`.
+detect = [
+    "torch>=2.4",
+    "transformers>=4.44",
+    "sentencepiece>=0.2",     # DeBERTa-v3's tokenizer
+    "protobuf>=4.25",
+]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
@@ -53,6 +61,15 @@ python_version = "3.11"
 strict = true
 files = ["src", "scripts"]
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# The ML stack is only reachable through the optional `detect` extra, and none of
+# it survives --strict: torch ships py.typed but pulls numpy, whose bundled stubs
+# use 3.12 `type` statements that fail to parse at our python_version of 3.11.
+# Skip descending into them; verikg's own detect code is still checked strictly.
+module = ["torch.*", "transformers.*", "numpy.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

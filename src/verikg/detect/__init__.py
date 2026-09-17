@@ -8,3 +8,7 @@ style advice — every leak across it has shown up as a contaminated result in
 this class of system. If you need something from the other side of the line,
 the answer is a new field on a schema, not an import.
 """
+
+from verikg.detect.nli import DEFAULT_MODEL_ID, NLIDetector, verbalize
+
+__all__ = ["DEFAULT_MODEL_ID", "NLIDetector", "verbalize"]
