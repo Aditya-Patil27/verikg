@@ -1,0 +1,99 @@
+{
+  "generated_by": "scripts/data_manifest.py",
+  "note": "Checksums only. The corpora themselves are gitignored (Guide \u00a74.4).",
+  "datasets": {
+    "biored": {
+      "files": [
+        {
+          "path": "documents.jsonl",
+          "bytes": 1216027,
+          "sha256": "90ca70a293fd3faf9bbbaa3c679c63dcd39154d9ad731931a76f93396b34709e",
+          "lines": 600
+        },
+        {
+          "path": "passages.jsonl",
+          "bytes": 1082677,
+          "sha256": "281d14e1521c14491d95bd878a6c3a7070b81e7b507d029dea9d1505971a460a",
+          "lines": 600
+        },
+        {
+          "path": "reference_relations.jsonl",
+          "bytes": 2221560,
+          "sha256": "3e525b6e6aefb2f8868c522d760b01f9871c0e575e1b3118e74116301d66fc6e",
+          "lines": 6503
+        },
+        {
+          "path": "splits.json",
+          "bytes": 20683,
+          "sha256": "c65a32a495a1a09c02133c8d2be690eb8d789bf795785ce219f48d1eb705f939"
+        }
+      ],
+      "splits": {
+        "smoke": 50,
+        "smoke25": 25,
+        "train": 400,
+        "dev": 100,
+        "test": 100
+      }
+    },
+    "raw/biored": {
+      "files": [
+        {
+          "path": "BIORED.zip",
+          "bytes": 2191684,
+          "sha256": "c3032230bd89d22a0923d0df6ae943bc8ea37fba7e42dafa7a8dec21bac02d47"
+        },
+        {
+          "path": "BioRED/Dev.BioC.JSON",
+          "bytes": 1367474,
+          "sha256": "d5ab4d05673ac46fb5e3b2904d2820462dec2c4c50dfcdd8678635ff1b8ce1f5"
+        },
+        {
+          "path": "BioRED/Dev.BioC.XML",
+          "bytes": 1008946,
+          "sha256": "0127fcf9330d8f5232ef6fe7fcb4084f0a4e12fa2d47ecab6d6a7cce3eccad7c"
+        },
+        {
+          "path": "BioRED/Dev.PubTator",
+          "bytes": 428174,
+          "sha256": "504f8c8be806606d519b6c360f3164ff89dbfa5610f603bafe662ab2605bca76"
+        },
+        {
+          "path": "BioRED/Test.BioC.JSON",
+          "bytes": 1360192,
+          "sha256": "35ec8aad0c62032689b4a957220c7532eb067dc7e159d70cc42e6d40e6c447c6"
+        },
+        {
+          "path": "BioRED/Test.BioC.XML",
+          "bytes": 1001501,
+          "sha256": "c70af64aadda3b95e3966b056d3cffc1404f052066a778f02c2bb520291dd223"
+        },
+        {
+          "path": "BioRED/Test.PubTator",
+          "bytes": 420436,
+          "sha256": "91d478f1e67d310f49d7797e3ea731c97ac1d8f6275245fde5b9dd12c4551c16"
+        },
+        {
+          "path": "BioRED/Train.BioC.JSON",
+          "bytes": 5133087,
+          "sha256": "53e08e0acff5043937cdd3fdb595639e59bfb0390b64760a3840f6e1a2a69987"
+        },
+        {
+          "path": "BioRED/Train.BioC.XML",
+          "bytes": 3777458,
+          "sha256": "3f98782bf6309b8afa77c95483a3d054a91f2d449fb0fbfff634787ae5e821ab"
+        },
+        {
+          "path": "BioRED/Train.PubTator",
+          "bytes": 1606317,
+          "sha256": "472cf3a38aa1732c08918e561a86a28d331b80ecddc7f77b3de02cc705181b81"
+        },
+        {
+          "path": "README.txt",
+          "bytes": 2377,
+          "sha256": "ceffff95c61b4c47319b50969052211ab0976c73e8cbf816e23a93ea1173e8e7"
+        }
+      ]
+    }
+  }
+}
