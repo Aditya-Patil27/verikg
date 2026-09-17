@@ -384,6 +384,29 @@ class OpenAICompatProvider:
                     if not isinstance(decoded, Mapping):
                         raise OpenAICompatHTTPError(f"expected a JSON object, got {type(decoded).__name__}")
                     return decoded
+                if response.status_code == 400:
+                    # Groq rejects its own truncated JSON with 400 json_validate_failed but
+                    # still hands back the generation. Recover it so the caller sees the same
+                    # malformed text a 200 would have carried, and counts one parse failure
+                    # rather than one transport error.
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        payload = None
+                    err_obj = payload.get("error", {}) if isinstance(payload, Mapping) else {}
+                    if err_obj.get("code") == "json_validate_failed" and "failed_generation" in err_obj:
+                        budget = body.get("max_completion_tokens", body.get("max_tokens", 2048))
+                        return {
+                            "model": body.get("model", "unknown"),
+                            "usage": {"prompt_tokens": 0, "completion_tokens": budget},
+                            "choices": [
+                                {
+                                    "message": {"content": err_obj["failed_generation"]},
+                                    "finish_reason": "length",
+                                }
+                            ],
+                        }
+
                 error = OpenAICompatHTTPError(
                     f"{self.name} chat/completions returned HTTP {response.status_code}: "
                     f"{self._safe_error_text(response)}"
