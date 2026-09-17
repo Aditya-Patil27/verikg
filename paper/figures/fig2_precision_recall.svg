@@ -17,20 +17,20 @@
   <line x1="80" y1="83.33333333333331" x2="560" y2="83.33333333333331" stroke="#e5e7eb" stroke-dasharray="3,3" />
   <text x="70" y="44.0" font-size="12" text-anchor="end" fill="#4b5563">60%</text>
   <line x1="80" y1="40.0" x2="560" y2="40.0" stroke="#e5e7eb" stroke-dasharray="3,3" />
-  <rect x="128.0" y="252.97163333333333" width="30" height="47.02836666666667" fill="#2563eb" rx="2" />
-  <text x="143.0" y="247.97163333333333" font-size="11" font-weight="600" text-anchor="middle" fill="#1e40af">10.9%</text>
-  <rect x="162.0" y="281.61626666666666" width="30" height="18.383733333333332" fill="#059669" rx="2" />
-  <text x="177.0" y="276.61626666666666" font-size="11" font-weight="600" text-anchor="middle" fill="#065f46">4.2%</text>
+  <rect x="128.0" y="209.93990000000002" width="30" height="90.06009999999999" fill="#2563eb" rx="2" />
+  <text x="143.0" y="204.93990000000002" font-size="11" font-weight="600" text-anchor="middle" fill="#1e40af">20.8%</text>
+  <rect x="162.0" y="273.87303333333335" width="30" height="26.126966666666668" fill="#059669" rx="2" />
+  <text x="177.0" y="268.87303333333335" font-size="11" font-weight="600" text-anchor="middle" fill="#065f46">6.0%</text>
   <text x="160.0" y="320" font-size="13" font-weight="500" text-anchor="middle" fill="#374151">exact</text>
-  <rect x="288.0" y="246.25323333333333" width="30" height="53.746766666666666" fill="#2563eb" rx="2" />
-  <text x="303.0" y="241.25323333333333" font-size="11" font-weight="600" text-anchor="middle" fill="#1e40af">12.4%</text>
-  <rect x="322.0" y="278.9898333333333" width="30" height="21.010166666666667" fill="#059669" rx="2" />
-  <text x="337.0" y="273.9898333333333" font-size="11" font-weight="600" text-anchor="middle" fill="#065f46">4.8%</text>
+  <rect x="288.0" y="209.93990000000002" width="30" height="90.06009999999999" fill="#2563eb" rx="2" />
+  <text x="303.0" y="204.93990000000002" font-size="11" font-weight="600" text-anchor="middle" fill="#1e40af">20.8%</text>
+  <rect x="322.0" y="273.87303333333335" width="30" height="26.126966666666668" fill="#059669" rx="2" />
+  <text x="337.0" y="268.87303333333335" font-size="11" font-weight="600" text-anchor="middle" fill="#065f46">6.0%</text>
   <text x="320.0" y="320" font-size="13" font-weight="500" text-anchor="middle" fill="#374151">relaxed</text>
-  <rect x="448.0" y="88.37213333333335" width="30" height="211.62786666666665" fill="#2563eb" rx="2" />
-  <text x="463.0" y="83.37213333333335" font-size="11" font-weight="600" text-anchor="middle" fill="#1e40af">48.8%</text>
-  <rect x="482.0" y="206.76746666666668" width="30" height="93.23253333333334" fill="#059669" rx="2" />
-  <text x="497.0" y="201.76746666666668" font-size="11" font-weight="600" text-anchor="middle" fill="#065f46">21.5%</text>
+  <rect x="448.0" y="15.461633333333282" width="30" height="284.5383666666667" fill="#2563eb" rx="2" />
+  <text x="463.0" y="10.461633333333282" font-size="11" font-weight="600" text-anchor="middle" fill="#1e40af">65.7%</text>
+  <rect x="482.0" y="205.19663333333335" width="30" height="94.80336666666666" fill="#059669" rx="2" />
+  <text x="497.0" y="200.19663333333335" font-size="11" font-weight="600" text-anchor="middle" fill="#065f46">21.9%</text>
   <text x="480.0" y="320" font-size="13" font-weight="500" text-anchor="middle" fill="#374151">contains</text>
   <rect x="210.0" y="335" width="12" height="12" fill="#2563eb" rx="2" />
   <text x="228.0" y="345" font-size="12" fill="#374151">Precision</text>

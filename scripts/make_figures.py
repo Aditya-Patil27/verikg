@@ -34,8 +34,23 @@ def load_runs() -> list[dict[str, Any]]:
             with open(eval_file, encoding="utf-8") as f:
                 data["eval"] = json.load(f)
 
+        config_file = run_dir / "config.json"
+        if config_file.exists():
+            with open(config_file, encoding="utf-8") as f:
+                data["created_at"] = json.load(f).get("created_at", "")
+
         runs.append(data)
     return runs
+
+
+def newest(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Most recent run by wall-clock time.
+
+    Directory order is not time order: run ids end in random hex, so sorting by
+    name picks an arbitrary run within a day. Figure 5 used to select the last
+    name alphabetically, which silently pinned the paper to a stub-LLM run.
+    """
+    return max(runs, key=lambda r: (r.get("created_at", ""), r.get("run_id", "")))
 
 
 def render_fig2_precision_recall(runs: list[dict[str, Any]], out_path: Path) -> None:
@@ -44,8 +59,11 @@ def render_fig2_precision_recall(runs: list[dict[str, Any]], out_path: Path) -> 
     if not eval_runs:
         return
 
-    # Use the primary/latest baseline run
-    target = eval_runs[0]
+    # This figure is captioned "Baseline", so it must come from a baseline system.
+    # The newest retry run is usually the newest evaluated run, and its accepted
+    # set is filtered by the judges -- a different quantity entirely.
+    baselines = [r for r in eval_runs if str(r.get("system", "")).startswith("B")]
+    target = newest(baselines or eval_runs)
     matchers = target["eval"].get("matchers", {})
 
     width, height = 600, 360
@@ -123,7 +141,7 @@ def render_fig2_precision_recall(runs: list[dict[str, Any]], out_path: Path) -> 
     )
 
     out_path.write_text("".join(svg_parts), encoding="utf-8")
-    print(f"Generated {out_path}")
+    print(f"Generated {out_path} from {target['run_id']}")
 
 
 def render_fig5_failure_reasons(runs: list[dict[str, Any]], out_path: Path) -> None:
@@ -132,7 +150,11 @@ def render_fig5_failure_reasons(runs: list[dict[str, Any]], out_path: Path) -> N
     if not retry_runs:
         return
 
-    target = retry_runs[-1]
+    # A failure-reason figure is only meaningful from a run where retries fired
+    # for content reasons. Runs whose every retry was a format repair (a stub LLM
+    # emitting unparseable text) describe the parser, not the loop.
+    with_content = [r for r in retry_runs if r.get("n_content_retries", 0) > 0]
+    target = newest(with_content or retry_runs)
     per_reason = target["per_reason"]
 
     width, height = 640, 360
@@ -172,7 +194,7 @@ def render_fig5_failure_reasons(runs: list[dict[str, Any]], out_path: Path) -> N
 
     svg_parts.append("</svg>\n")
     out_path.write_text("".join(svg_parts), encoding="utf-8")
-    print(f"Generated {out_path}")
+    print(f"Generated {out_path} from {target['run_id']}")
 
 
 def main() -> None:
