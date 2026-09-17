@@ -1,0 +1,39 @@
+{
+  "note": "B0 v1 baseline on dev split; establishes pre-retry exact precision (20.8%) and contains precision (65.7%) over 100 passages",
+  "run_id": "run_2026_09_17_567a53",
+  "config_hash": "cfg:a80717598f37",
+  "cost": {
+    "input_tokens": 31349,
+    "output_tokens": 27901,
+    "n_calls": 28,
+    "n_cache_hits": 72,
+    "shadow_usd": null,
+    "price": null,
+    "budget_usd": 5.0
+  },
+  "system": "B0",
+  "prompt_id": "extract.v1#sha256:12349df0994de8ef721ad38209be0014db2292a5aaa24037abf228b60ad15548",
+  "n_passages": 100,
+  "n_candidates": 341,
+  "n_proposed": 355,
+  "n_passages_empty": 5,
+  "n_cache_hits": 72,
+  "malformed_rate": 0.0,
+  "invalid_triple_rate": 0.0056,
+  "duplicate_triple_rate": 0.0,
+  "unresolved_span_rate": 0.0338,
+  "mean_span_match_score": 0.9982,
+  "exact_span_share": 0.9355,
+  "judges": {
+    "detect": null,
+    "verify": null
+  },
+  "research_grade": true,
+  "throughput": {
+    "calls_today": 28,
+    "calls_total": 28,
+    "elapsed_s": 552.3676985000002,
+    "achieved_calls_per_hour": 182.4871372343652,
+    "sleep_s_total": 447.6027546000023
+  }
+}

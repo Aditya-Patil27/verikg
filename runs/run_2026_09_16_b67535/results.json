@@ -1,0 +1,109 @@
+{
+  "run_id": "run_2026_09_16_b67535",
+  "config_hash": "cfg:f03755f36510",
+  "cost": {
+    "input_tokens": 156201,
+    "output_tokens": 2000,
+    "n_calls": 200,
+    "n_cache_hits": 0,
+    "shadow_usd": null,
+    "price": null,
+    "budget_usd": 5.0
+  },
+  "system": "retry:targeted",
+  "arm": "targeted",
+  "k": 3,
+  "retry_config": {
+    "reason_budget": {},
+    "resample_temperature": 0.7,
+    "seed_base": 20260901,
+    "no_change": "exact",
+    "oscillation_state": "triple",
+    "abstain_is_fail": false,
+    "escalate_on_exhaustion": "discard",
+    "max_retry_calls": null,
+    "prompt_version": "v1"
+  },
+  "n_passages": 50,
+  "n_malformed_attempt0": 50,
+  "n_candidates_attempt0": 0,
+  "n_failed_attempt0": 0,
+  "n_accepted_attempt0": 0,
+  "n_retry_candidates": 0,
+  "n_recovered": 0,
+  "n_final_accepted": 0,
+  "n_anchored": 0,
+  "n_escalated": 0,
+  "n_format_repairs": 150,
+  "n_content_retries": 0,
+  "extra_calls": 150,
+  "extra_api_calls": 150,
+  "extra_input_tokens": 108798,
+  "extra_output_tokens": 1500,
+  "per_reason": {
+    "NO_SPAN_SUPPORT": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "SPAN_UNRESOLVABLE": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "ENTITY_TYPE_INVALID": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "RELATION_UNKNOWN": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "DOMAIN_VIOLATION": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "RANGE_VIOLATION": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "CARDINALITY_VIOLATION": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "MALFORMED": {
+      "attempts": 150,
+      "recoveries": 0,
+      "chains": 50,
+      "chains_recovered": 0
+    }
+  },
+  "terminations": {
+    "accepted": 0,
+    "budget_exhausted": 50,
+    "no_change": 0,
+    "oscillation": 0,
+    "declined": 0,
+    "duplicate_request": 0,
+    "not_retried": 0,
+    "global_budget_exhausted": 0,
+    "repaired": 0
+  },
+  "judges": {
+    "detect": "stub",
+    "verify": "stub"
+  },
+  "research_grade": false
+}

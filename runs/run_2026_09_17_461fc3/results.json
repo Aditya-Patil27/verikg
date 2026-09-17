@@ -1,0 +1,31 @@
+{
+  "run_id": "run_2026_09_17_461fc3",
+  "config_hash": "cfg:a6433a6be917",
+  "cost": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "n_calls": 0,
+    "n_cache_hits": 50,
+    "shadow_usd": null,
+    "price": null,
+    "budget_usd": 5.0
+  },
+  "system": "B0",
+  "prompt_id": "extract.v1#sha256:12349df0994de8ef721ad38209be0014db2292a5aaa24037abf228b60ad15548",
+  "n_passages": 50,
+  "n_candidates": 0,
+  "n_proposed": 0,
+  "n_passages_empty": 0,
+  "n_cache_hits": 50,
+  "malformed_rate": 1.0,
+  "invalid_triple_rate": null,
+  "duplicate_triple_rate": null,
+  "unresolved_span_rate": null,
+  "mean_span_match_score": null,
+  "exact_span_share": null,
+  "judges": {
+    "detect": null,
+    "verify": null
+  },
+  "research_grade": true
+}

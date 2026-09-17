@@ -12,7 +12,13 @@ data/*
 runs/*
 !runs/.gitkeep
 # results.json IS committed — it is what EXPERIMENTS.md is generated from.
-!runs/**/results.json
+# The negation only works if the run directories are re-included first: git does
+# not descend into an excluded directory, so `!runs/**/results.json` alone never
+# matched anything (no results.json was tracked before 2026-09-17).
+!runs/*/
+runs/*/*
+!runs/*/results.json
+runs/.cache/
 
 # Ontology dumps — large, and UMLS is licence-restricted (ADR-016).
 *.rrf
