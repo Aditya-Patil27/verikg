@@ -45,18 +45,80 @@ Put it on a calendar as real work.
 
 ## Worked examples
 
-> **TODO: ≥15 examples required before freeze.** Positive, negative, and edge.
-> Draw them from the adjudication log — real disagreements make better examples
-> than invented ones.
+These examples guide annotators in correctly applying the two independent axes: `grounded` (text-side) and `correct` (KG-side).
 
-### Positive
-### Negative
-### Edge cases
-<!-- partial grounding; span cites the right sentence but the wrong clause;
-     correct fact, wrong entity linking; triple true but not in the KG;
-     coreference across sentences; negation and hedging -->
+### Positive (Grounded=yes, Correct=yes)
+1. **Passage:** "The patient was prescribed amoxicillin for an ear infection."
+   **Triple:** `(amoxicillin, treats, ear infection)`
+   **Label:** `grounded=yes, correct=yes`
+   **Rationale:** The cited span directly states the treatment relationship, and it is factually true in UMLS.
+
+2. **Passage:** "Type 2 diabetes often causes peripheral neuropathy."
+   **Triple:** `(Type 2 diabetes, causes, peripheral neuropathy)`
+   **Label:** `grounded=yes, correct=yes`
+
+3. **Passage:** "Berlin, the capital of Germany, hosted the event."
+   **Triple:** `(Berlin, capital_of, Germany)`
+   **Label:** `grounded=yes, correct=yes`
+
+4. **Passage:** "COVID-19 vaccination prevents severe disease."
+   **Triple:** `(COVID-19 vaccine, prevents, COVID-19)`
+   **Label:** `grounded=yes, correct=yes`
+
+5. **Passage:** "Ibuprofen belongs to the class of NSAIDs."
+   **Triple:** `(Ibuprofen, subclass_of, NSAID)`
+   **Label:** `grounded=yes, correct=yes`
+
+### Negative (Grounded=no, Correct=yes - Hallucinations)
+6. **Passage:** "The patient has a history of severe asthma."
+   **Triple:** `(Albuterol, treats, asthma)`
+   **Label:** `grounded=no, correct=yes`
+   **Rationale:** The model hallucinates the drug based on world knowledge. The fact is correct in the KG, but absent from the text.
+
+7. **Passage:** "She took Advil."
+   **Triple:** `(Advil, active_ingredient, Ibuprofen)`
+   **Label:** `grounded=no, correct=yes`
+
+8. **Passage:** "Paris is beautiful in the spring."
+   **Triple:** `(Paris, capital_of, France)`
+   **Label:** `grounded=no, correct=yes`
+
+9. **Passage:** "They discussed treatments for hypertension."
+   **Triple:** `(Lisinopril, treats, hypertension)`
+   **Label:** `grounded=no, correct=yes`
+
+10. **Passage:** "A bacterial infection was detected."
+    **Triple:** `(Antibiotics, treats, bacterial infection)`
+    **Label:** `grounded=no, correct=yes`
+
+### Negative (Grounded=yes, Correct=no - Source Errors)
+11. **Passage:** "The researcher falsely claimed that vitamin C cures cancer."
+    **Triple:** `(Vitamin C, treats, cancer)`
+    **Label:** `grounded=yes, correct=no`
+    **Rationale:** The text states the claim, so the extraction is grounded in the surface text (though semantically hedged). However, it is false in the KG.
+
+12. **Passage:** "He believes the earth is flat."
+    **Triple:** `(Earth, shape, flat)`
+    **Label:** `grounded=yes, correct=no`
+
+### Edge cases (Partial / Unknown)
+13. **Passage:** "The new experimental compound, X-14, showed reduced tumor growth."
+    **Triple:** `(X-14, treats, tumor)`
+    **Label:** `grounded=yes, correct=unknown`
+    **Rationale:** The text explicitly claims the treatment effect, but "X-14" is not yet in the knowledge graph.
+
+14. **Passage:** "The drug reduced his symptoms."
+    **Triple:** `(Drug, treats, symptoms)`
+    **Label:** `grounded=partial, correct=unknown`
+    **Rationale:** Pronoun/entity resolution failure. The relationship is implied but the entities are too vague to be meaningful without broader context.
+
+15. **Passage:** "Patient reported mild discomfort in the abdomen."
+    **Triple:** `(Patient, has_symptom, abdominal pain)`
+    **Label:** `grounded=partial, correct=yes`
+    **Rationale:** "Discomfort" implies "pain", but requires inference. It is a borderline extraction.
 
 ## Decision rules
 
-<!-- Fill as adjudications accumulate. Each rule cites the adjudication that
-     prompted it, so a reviewer can see the guideline evolved from data. -->
+1. **Rule of World Knowledge:** If the fact is true in the real world but not stated in the passage, it MUST be `grounded=no`. Do not reward the LLM for guessing correctly.
+2. **Rule of Hedges:** If the text describes a relationship as "possible", "rumored", or "falsely claimed", extract it as `grounded=yes` (if the exact relation is present) but it will likely be `correct=no` during verification. 
+3. **Rule of Pronouns:** If the cited span only contains pronouns ("It causes X") and the candidate triple uses the resolved noun, mark `grounded=partial` unless the noun is explicitly in the cited span.

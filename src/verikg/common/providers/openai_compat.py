@@ -335,7 +335,8 @@ class OpenAICompatProvider:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.name: Provider = name
-        self._api_key = api_key if api_key is not None else _read_api_key(api_key_env)
+        self._api_keys = [k.strip() for k in api_key.split(",") if k.strip()] if api_key is not None else _read_api_keys(api_key_env)
+        self._current_key_idx = 0
         self._base_url = base_url.rstrip("/")
         self._max_attempts = max(1, max_attempts)
         self._backoff_base_s = backoff_base_s
@@ -364,10 +365,11 @@ class OpenAICompatProvider:
     def _post(self, body: Mapping[str, Any]) -> Mapping[str, Any]:
         """POST with bounded exponential backoff over transient failures only."""
         url = f"{self._base_url}/chat/completions"
-        headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
         last_error: OpenAICompatHTTPError | None = None
 
         for attempt in range(self._max_attempts):
+            current_key = self._api_keys[self._current_key_idx]
+            headers = {"Authorization": f"Bearer {current_key}", "Content-Type": "application/json"}
             retry_after: float | None = None
             try:
                 response = self._client.post(url, json=body, headers=headers)
@@ -415,6 +417,11 @@ class OpenAICompatProvider:
                     raise error
                 last_error = error
                 retry_after = retry_after_seconds(response.headers)
+                
+                # Rotate key on 429 rate limit
+                if response.status_code == 429 and len(self._api_keys) > 1:
+                    self._current_key_idx = (self._current_key_idx + 1) % len(self._api_keys)
+                    retry_after = 0.0  # try next key immediately
 
             if attempt + 1 < self._max_attempts:
                 delay = retry_after if retry_after is not None else self._backoff_base_s * (2**attempt)
@@ -430,16 +437,18 @@ class OpenAICompatProvider:
             text = response.text[:_MAX_ERROR_BODY_CHARS]
         except (UnicodeDecodeError, httpx.HTTPError):  # pragma: no cover - defensive
             return "<unreadable body>"
-        return text.replace(self._api_key, "<redacted>")
+        for key in self._api_keys:
+            text = text.replace(key, "<redacted>")
+        return text
 
 
-def _read_api_key(env_var: str) -> str:
-    """Read the key from the environment, loading ``.env`` first. Never from config (§12.4)."""
+def _read_api_keys(env_var: str) -> list[str]:
+    """Read keys from the environment (comma-separated), loading ``.env`` first. Never from config (§12.4)."""
     load_dotenv()
-    key = os.environ.get(env_var, "").strip()
-    if not key:
+    keys_str = os.environ.get(env_var, "").strip()
+    if not keys_str:
         raise MissingAPIKeyError(
             f"{env_var} is not set. Copy .env.example to .env and fill it in; "
             f"never put a key in configs/ (it would be committed)."
         )
-    return key
+    return [k.strip() for k in keys_str.split(",") if k.strip()]

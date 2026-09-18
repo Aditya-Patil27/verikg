@@ -144,12 +144,17 @@ def build_judges(cfg: Mapping[str, Any]) -> tuple[list[Detector], list[Verifier]
                 f"Use {NLI_BACKEND!r} for the real detector, or {STUB_BACKEND!r} for a wiring run."
             )
     if verify["enabled"]:
-        if verify.get("backend") != STUB_BACKEND:
+        backend = verify.get("backend")
+        if backend == STUB_BACKEND:
+            verifiers.append(StubVerifier(fail_rate=float(verify.get("stub_fail_rate", 0.2))))
+        elif backend == "shacl":
+            from verikg.verify.shacl import ShaclVerifier
+            verifiers.append(ShaclVerifier(constraints_path=verify["constraints"]))
+        else:
             raise NotImplementedError(
-                f"verify.backend={verify.get('backend')!r} is not implemented yet (blockers B-01/B-02). "
+                f"verify.backend={backend!r} is not implemented yet. "
                 "Pass verify.backend=stub for a wiring run."
             )
-        verifiers.append(StubVerifier(fail_rate=float(verify.get("stub_fail_rate", 0.2))))
     return detectors, verifiers
 
 

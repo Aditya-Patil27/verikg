@@ -1,0 +1,15 @@
+shapes:
+  - targetClass: Drug
+    property:
+      - path: treats
+        class: Disease
+      - path: side_effect
+        class: Symptom
+      - path: interacts_with
+        class: Drug
+  - targetClass: Disease
+    property:
+      - path: localizes_to
+        class: Anatomy
+      - path: has_symptom
+        class: Symptom
