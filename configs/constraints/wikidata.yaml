@@ -1,0 +1,27 @@
+# Wikidata constraints for general-domain schema verification (FR-5.4)
+# Follows the SHACL-inspired declarative structure defined in ADR-005.
+
+constraints:
+  - id: WD-P31-domain-range
+    targetClass: wd:Q35120  # entity
+    path: wdt:P31           # instance of
+    datatype: xsd:anyURI
+    description: "The object of 'instance of' must be a valid class/entity."
+    
+  - id: WD-P27-range
+    path: wdt:P27           # country of citizenship
+    class: wd:Q6256         # country
+    description: "Country of citizenship must refer to a sovereign state or country."
+
+  - id: WD-P569-datatype
+    path: wdt:P569          # date of birth
+    datatype: xsd:dateTime
+    description: "Date of birth must be a valid date/time."
+    
+  - id: WD-P17-range
+    path: wdt:P17           # country (for geographic entities)
+    class: wd:Q6256         # country
+    description: "The location's country must be a valid country."
+
+# These constraints are fed into the schema verifier to generate the targeted 
+# failure reasons when LLM extractions violate Wikidata T-Box semantics.

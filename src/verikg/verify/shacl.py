@@ -1,6 +1,7 @@
-import yaml
 from datetime import datetime
 from pathlib import Path
+
+import yaml  # type: ignore
 
 from verikg.common.reasons import ReasonCode
 from verikg.common.schemas import Candidate, Passage, Verdict
@@ -9,23 +10,23 @@ from verikg.retry.judges import make_verdict_id
 
 class ShaclVerifier:
     """Schema-aware verifier implementing a subset of SHACL semantics via YAML."""
-    
+
     verifier_id: str
 
     def __init__(self, constraints_path: str | Path, verifier_id: str = "verify.shacl.v1"):
         self.verifier_id = verifier_id
-        
-        with open(constraints_path, "r", encoding="utf-8") as f:
+
+        with open(constraints_path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
-            
+
         self.shapes = data.get("shapes", [])
-        
+
         self.known_types = set()
         self.known_paths = set()
-        
+
         self.domain_map: dict[str, set[str]] = {}
-        self.range_map: dict[str, dict[str, set[str]]] = {}
-        
+        self.range_map: dict[str, set[str]] = {}
+
         for shape in self.shapes:
             target_class = shape.get("targetClass")
             if target_class:
@@ -33,7 +34,7 @@ class ShaclVerifier:
                     self.known_types.add(target_class)
                 elif isinstance(target_class, list):
                     self.known_types.update(target_class)
-                
+
                 # domain_map maps path -> allowed subjects
                 # range_map maps (subject, path) -> allowed objects
                 for prop in shape.get("property", []):
@@ -41,19 +42,19 @@ class ShaclVerifier:
                     if not path:
                         continue
                     self.known_paths.add(path)
-                    
+
                     if path not in self.domain_map:
                         self.domain_map[path] = set()
                     if isinstance(target_class, str):
                         self.domain_map[path].add(target_class)
                     else:
                         self.domain_map[path].update(target_class)
-                        
+
                     cls = prop.get("class")
                     if cls:
                         cls_set = {cls} if isinstance(cls, str) else set(cls)
                         self.known_types.update(cls_set)
-                        
+
                         target_class_list = [target_class] if isinstance(target_class, str) else target_class
                         for tc in target_class_list:
                             key = f"{tc}:{path}"
@@ -65,11 +66,11 @@ class ShaclVerifier:
         subj_type = candidate.subject.type
         obj_type = candidate.object.type
         pred = candidate.predicate.surface
-        
+
         failed = False
         reason = None
         detail = None
-        
+
         # 1. ENTITY_TYPE_INVALID
         if subj_type and subj_type not in self.known_types:
             failed = True
@@ -79,25 +80,25 @@ class ShaclVerifier:
             failed = True
             reason = ReasonCode.ENTITY_TYPE_INVALID
             detail = f"Object type '{obj_type}' is not recognized in the ontology."
-            
+
         # 2. RELATION_UNKNOWN
         elif pred not in self.known_paths:
             failed = True
             reason = ReasonCode.RELATION_UNKNOWN
             detail = f"Relation '{pred}' is not defined in the schema constraints."
-            
+
         # 3. DOMAIN_VIOLATION
         elif subj_type not in self.domain_map.get(pred, set()):
             failed = True
             reason = ReasonCode.DOMAIN_VIOLATION
             detail = f"Relation '{pred}' does not allow subject type '{subj_type}'."
-            
+
         # 4. RANGE_VIOLATION
         elif obj_type not in self.range_map.get(f"{subj_type}:{pred}", set()):
             failed = True
             reason = ReasonCode.RANGE_VIOLATION
             detail = f"Relation '{pred}' with subject '{subj_type}' does not allow object type '{obj_type}'."
-            
+
         return [
             Verdict(
                 verdict_id=make_verdict_id(candidate.cand_id, self.verifier_id),

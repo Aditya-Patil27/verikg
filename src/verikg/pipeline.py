@@ -149,6 +149,7 @@ def build_judges(cfg: Mapping[str, Any]) -> tuple[list[Detector], list[Verifier]
             verifiers.append(StubVerifier(fail_rate=float(verify.get("stub_fail_rate", 0.2))))
         elif backend == "shacl":
             from verikg.verify.shacl import ShaclVerifier
+
             verifiers.append(ShaclVerifier(constraints_path=verify["constraints"]))
         else:
             raise NotImplementedError(

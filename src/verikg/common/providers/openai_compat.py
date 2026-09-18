@@ -335,7 +335,11 @@ class OpenAICompatProvider:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.name: Provider = name
-        self._api_keys = [k.strip() for k in api_key.split(",") if k.strip()] if api_key is not None else _read_api_keys(api_key_env)
+        self._api_keys = (
+            [k.strip() for k in api_key.split(",") if k.strip()]
+            if api_key is not None
+            else _read_api_keys(api_key_env)
+        )
         self._current_key_idx = 0
         self._base_url = base_url.rstrip("/")
         self._max_attempts = max(1, max_attempts)
@@ -417,7 +421,7 @@ class OpenAICompatProvider:
                     raise error
                 last_error = error
                 retry_after = retry_after_seconds(response.headers)
-                
+
                 # Rotate key on 429 rate limit
                 if response.status_code == 429 and len(self._api_keys) > 1:
                     self._current_key_idx = (self._current_key_idx + 1) % len(self._api_keys)
