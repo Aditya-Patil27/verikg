@@ -62,6 +62,11 @@ class ShaclVerifier:
                                 self.range_map[key] = set()
                             self.range_map[key].update(cls_set)
 
+    def _allowed_objects(self, subj_type: str | None, pred: str) -> set[str]:
+        """Object types ``pred`` allows after ``subj_type``; for an unknown subject, after any subject."""
+        subjects = [subj_type] if subj_type else sorted(self.domain_map.get(pred, set()))
+        return set().union(*(self.range_map.get(f"{s}:{pred}", set()) for s in subjects))
+
     def judge(self, candidate: Candidate, passage: Passage, *, now: datetime) -> list[Verdict]:
         subj_type = candidate.subject.type
         obj_type = candidate.object.type
@@ -70,6 +75,10 @@ class ShaclVerifier:
         failed = False
         reason = None
         detail = None
+
+        # A null type is unknown, not wrong: the prompts allow "type": null. It skips
+        # the checks for its own side only, so the retry prompt is never asked to fix
+        # an answer the extraction prompt permitted.
 
         # 1. ENTITY_TYPE_INVALID
         if subj_type and subj_type not in self.known_types:
@@ -88,16 +97,17 @@ class ShaclVerifier:
             detail = f"Relation '{pred}' is not defined in the schema constraints."
 
         # 3. DOMAIN_VIOLATION
-        elif subj_type not in self.domain_map.get(pred, set()):
+        elif subj_type and subj_type not in self.domain_map.get(pred, set()):
             failed = True
             reason = ReasonCode.DOMAIN_VIOLATION
             detail = f"Relation '{pred}' does not allow subject type '{subj_type}'."
 
         # 4. RANGE_VIOLATION
-        elif obj_type not in self.range_map.get(f"{subj_type}:{pred}", set()):
+        elif obj_type and obj_type not in self._allowed_objects(subj_type, pred):
             failed = True
             reason = ReasonCode.RANGE_VIOLATION
-            detail = f"Relation '{pred}' with subject '{subj_type}' does not allow object type '{obj_type}'."
+            after = f" with subject '{subj_type}'" if subj_type else ""
+            detail = f"Relation '{pred}'{after} does not allow object type '{obj_type}'."
 
         return [
             Verdict(

@@ -38,7 +38,7 @@ verify:
   enabled: false
   backend: shacl          # shacl | stub
   tbox: umls              # umls | wikidata
-  constraints: configs/constraints/umls.v1.yaml
+  constraints: configs/constraints/biored.v1.yaml   # umls.v1 shared no vocabulary with the prompts (2026-09-21)
   stub_fail_rate: 0.2     # backend=stub only. Wiring runs — never paper numbers
 
 retry:

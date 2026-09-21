@@ -1,0 +1,47 @@
+# BioRED constraint set v1 for verikg.verify.shacl.ShaclVerifier (FR-5, ADR-005).
+#
+# Vocabulary = prompts/extract.v2.md rules 3-4 (10 entity types, 10 relations), the
+# same lists the retry prompts offer as fixes. The verifier, the extraction prompt
+# and the retry prompts must share one vocabulary; tests/unit/test_verify_shacl.py
+# enforces it. (umls.v1.yaml shared almost none of it: 92% of triples failed and no
+# retry could recover one, run_2026_09_21_fc0583.)
+#
+# T-Box only (FR-5.2): each shape is a general domain -> range rule for one relation.
+# No fact from the gold set is used.
+#
+# Format: targetClass = allowed subject types, property.path = relation,
+# property.class = allowed object types. A null entity type skips its own side.
+#
+# Versioned (FR-5.5): once a run has used this file, never edit it in place; add v2.
+
+shapes:
+  - targetClass: [Drug, Chemical, Procedure]
+    property:
+      - {path: treats, class: [Disease]}
+
+  - targetClass: [Chemical, Drug, Gene, Protein, Variant, Organism, Disease, Procedure]
+    property:
+      - {path: causes, class: [Disease]}
+
+  - targetClass: [Drug, Chemical, Procedure, Gene, Protein, Variant]
+    property:
+      - {path: prevents, class: [Disease]}
+
+  - targetClass: [Drug, Chemical, Gene, Protein, Variant]
+    property:
+      - {path: inhibits, class: [Gene, Protein, Chemical, Organism, CellLine, Disease]}
+      - {path: activates, class: [Gene, Protein]}
+      - {path: interacts_with, class: [Drug, Chemical, Gene, Protein, Variant]}
+
+  - targetClass: [Drug, Chemical, Gene, Protein, Variant, Disease, Procedure, Organism]
+    property:
+      - {path: increases, class: [Chemical, Gene, Protein, Disease]}
+      - {path: decreases, class: [Chemical, Gene, Protein, Disease]}
+
+  - targetClass: [Gene, Protein, Chemical, Variant]
+    property:
+      - {path: biomarker_of, class: [Disease]}
+
+  - targetClass: [Chemical, Drug, Disease, Gene, Protein, Variant, Organism, CellLine, Anatomy, Procedure]
+    property:
+      - {path: associated_with, class: [Chemical, Drug, Disease, Gene, Protein, Variant, Organism, CellLine, Anatomy, Procedure]}
