@@ -104,7 +104,7 @@ def build_rows(existing_notes: dict[tuple[str, str], str]) -> list[str]:
             with open(eval_file, encoding="utf-8") as f:
                 eval_data = json.load(f)
             matchers = eval_data.get("matchers", {})
-            for m_name in ("exact", "relaxed", "contains"):
+            for m_name in ("exact", "relaxed", "contains", "exact+rel", "contains+rel"):
                 if m_name in matchers:
                     m_data = matchers[m_name]
                     p_val = m_data.get("pair_precision", {}).get("value")

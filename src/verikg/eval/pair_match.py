@@ -1,8 +1,10 @@
 """Entity-pair match — the first evaluation metric (FR-8, ADR-008).
 
 A predicted triple is **correct** when its subject and object match the two
-entities of some BioRED relation in the SAME passage, in either order. The
-predicate is ignored for now; a stricter predicate-type match comes later.
+entities of some BioRED relation in the SAME passage, in either order. The pair
+matchers below ignore the predicate; each has a stricter ``+rel`` twin
+(``exact+rel``, ``contains+rel``) that also requires the predicate to map to the
+relation's BioRED type, per :data:`RELATION_TYPES`.
 
 A term matches an entity when its normalised surface equals the normalised form
 of any of that entity's mentions in the passage (``contains`` also accepts a
@@ -43,8 +45,10 @@ Rules that are easy to get wrong, stated once:
 * BioRED self-relations (the same concept ID on both sides) cannot be a pair
   match under this rule, so they are left out of the recall denominator and
   counted in ``n_self_relations_excluded``.
-* Every candidate row is scored, retry attempts included (see
-  ``n_candidates_by_attempt``).
+* A run is scored on its OUTPUT (``scored_set``). Without judges that is every
+  row. With judges it is the attempt-0 passes plus each chain's accepted retry;
+  a rejected attempt is not output even when it happens to be right. Scoring
+  every row credited retry arms with triples their own judges rejected.
 * Bootstrap CIs resample PASSAGES with replacement (triples inside one abstract
   are correlated, Master Guide §7.4), percentile method. The same resampled
   passage sets are used for every matcher, so the matchers stay paired.
@@ -75,12 +79,15 @@ from verikg.ingest.biored import REFERENCE_FILE, SPLITS_FILE, ReferenceRelation
 __all__ = [
     "METRIC_VERSION",
     "OUTPUT_FILENAME",
+    "RELATION_MATCHERS",
+    "RELATION_TYPES",
     "PassageScore",
     "bootstrap_cis",
     "bootstrap_indices",
     "format_summary",
     "metrics",
     "normalize_exact",
+    "normalize_predicate",
     "normalize_relaxed",
     "percentile",
     "score_passage",
@@ -88,8 +95,11 @@ __all__ = [
     "write_report",
 ]
 
-METRIC_VERSION = "entity_pair_match.v2"
+METRIC_VERSION = "entity_pair_match.v3"
 OUTPUT_FILENAME = "eval_pair_match.json"
+#: Written by ``verikg.retry.runner`` (TRAJECTORIES_FILENAME) for every judged run.
+#: Named here rather than imported so scoring does not pull in the retry loop.
+_TRAJECTORIES_FILENAME = "trajectories.jsonl"
 DEFAULT_RESAMPLES = 1000
 CONFIDENCE = 0.95
 #: Shortest normalised mention the ``contains`` matcher looks for inside a term.
@@ -118,6 +128,11 @@ def normalize_relaxed(surface: str) -> str:
     return text
 
 
+def normalize_predicate(surface: str) -> str:
+    """Casefold, strip edge punctuation, join words with ``_``: "Associated with" -> "associated_with"."""
+    return _JOINERS.sub("_", surface.casefold().strip(_EDGE_CHARS))
+
+
 Normalizer = Callable[[str], str]
 
 #: Matcher name -> (normaliser, also match mentions contained inside a term?,
@@ -139,6 +154,36 @@ MATCHERS: dict[str, tuple[Normalizer, bool, str]] = {
         True,
         "exact, and a term also hits an entity when one of its mentions (>= 3 chars) occurs "
         "inside the term as a whole-word phrase; a lenient upper bound",
+    ),
+}
+
+
+#: Our relation vocabulary (prompts/extract.v2.md rule 4) -> the BioRED relation types
+#: it can match under a ``+rel`` matcher. Fixed from BioRED's type definitions, not
+#: fitted to any split: a positive correlation raises the other entity, a negative
+#: one lowers it, an association commits to no direction, and Bind/Drug_Interaction
+#: are interactions. Nothing maps to Cotreatment, Comparison or Conversion, so +rel
+#: can never recall those.
+RELATION_TYPES: dict[str, frozenset[str]] = {
+    "increases": frozenset({"Positive_Correlation"}),
+    "activates": frozenset({"Positive_Correlation"}),
+    "causes": frozenset({"Positive_Correlation"}),
+    "decreases": frozenset({"Negative_Correlation"}),
+    "inhibits": frozenset({"Negative_Correlation"}),
+    "prevents": frozenset({"Negative_Correlation"}),
+    "treats": frozenset({"Negative_Correlation"}),
+    "associated_with": frozenset({"Association"}),
+    "biomarker_of": frozenset({"Association"}),
+    "interacts_with": frozenset({"Bind", "Drug_Interaction"}),
+}
+
+
+#: ``+rel`` matcher name -> (the pair matcher it extends, one-line definition).
+RELATION_MATCHERS: dict[str, tuple[str, str]] = {
+    "exact+rel": ("exact", "exact, and the predicate must map to the matched relation's BioRED type"),
+    "contains+rel": (
+        "contains",
+        "contains, and the predicate must map to the matched relation's BioRED type",
     ),
 }
 
@@ -174,14 +219,23 @@ def score_passage(
     normalize: Normalizer,
     *,
     contains: bool = False,
+    predicates: Sequence[str] | None = None,
+    relation_types: Mapping[str, frozenset[str]] | None = None,
 ) -> PassageScore:
     """Score one passage. ``candidates`` are raw ``(subject_surface, object_surface)`` pairs.
 
     ``contains=True`` is the ``contains`` matcher: a term also hits every entity
     whose mention occurs inside it as a whole-word phrase.
+
+    ``relation_types`` makes it a ``+rel`` matcher: ``predicates[i]`` is candidate
+    ``i``'s predicate, and a pair match counts only when that predicate maps to the
+    BioRED type of the matched relation. A predicted unit is then (pair, predicate).
     """
+    if relation_types is not None and (predicates is None or len(predicates) != len(candidates)):
+        raise ValueError("a +rel matcher needs one predicates entry per candidate")
     by_surface: dict[str, set[EntityKey]] = defaultdict(set)
     pairs: list[frozenset[EntityKey]] = []
+    types_of: dict[frozenset[EntityKey], set[str]] = defaultdict(set)
     self_excluded = 0
     for rel in relations:
         k1, k2 = tuple(sorted(rel.entity1.ids)), tuple(sorted(rel.entity2.ids))
@@ -194,8 +248,15 @@ def score_passage(
                 if norm:
                     by_surface[norm].add(key)
         pairs.append(frozenset((k1, k2)))
+        types_of[frozenset((k1, k2))].add(rel.relation_type)
     distinct_pairs = set(pairs)
     empty: frozenset[EntityKey] = frozenset()
+
+    def allowed_types(predicate: str | None) -> frozenset[str] | None:
+        """BioRED types ``predicate`` may match; ``None`` for a pair-only matcher."""
+        if relation_types is None or predicate is None:
+            return None
+        return relation_types.get(predicate, frozenset())
 
     def hits(term: str) -> set[EntityKey]:
         """Entities a normalised term hits under this matcher."""
@@ -212,7 +273,7 @@ def score_passage(
                     found |= keys
         return found
 
-    def match(ns: str, no: str) -> tuple[set[frozenset[EntityKey]], bool]:
+    def match(ns: str, no: str, allowed: frozenset[str] | None) -> tuple[set[frozenset[EntityKey]], bool]:
         """Relations this normalised (subject, object) matches, and whether it is same-entity."""
         hits_s = hits(ns)
         hits_o = hits(no)
@@ -220,32 +281,35 @@ def score_passage(
         if ns != no:
             for pair in distinct_pairs:
                 a, b = tuple(pair)
-                if (a in hits_s and b in hits_o) or (b in hits_s and a in hits_o):
+                if ((a in hits_s and b in hits_o) or (b in hits_s and a in hits_o)) and (
+                    allowed is None or types_of[pair] & allowed
+                ):
                     found.add(pair)
         same = not found and bool(ns) and (ns == no or bool(set(hits_s) & set(hits_o)))
         return found, same
 
     matched_relations: set[frozenset[EntityKey]] = set()
     n_matched = n_same = 0
-    predicted_pairs: set[frozenset[str]] = set()
-    for subject, obj in candidates:
+    predicted: set[tuple[frozenset[str], str | None]] = set()
+    for i, (subject, obj) in enumerate(candidates):
         ns, no = normalize(subject), normalize(obj)
-        predicted_pairs.add(frozenset((ns, no)))
-        found, same = match(ns, no)
+        predicate = normalize_predicate(predicates[i]) if relation_types is not None and predicates else None
+        predicted.add((frozenset((ns, no)), predicate))
+        found, same = match(ns, no, allowed_types(predicate))
         matched_relations |= found
         n_matched += bool(found)
         n_same += same
 
     n_pairs_matched = 0
-    for pair_key in predicted_pairs:
+    for pair_key, predicate in predicted:
         items = sorted(pair_key)
         ns, no = (items[0], items[-1])
-        n_pairs_matched += bool(match(ns, no)[0])
+        n_pairs_matched += bool(match(ns, no, allowed_types(predicate))[0])
 
     return PassageScore(
         n_candidates=len(candidates),
         n_candidates_matched=n_matched,
-        n_pairs=len(predicted_pairs),
+        n_pairs=len(predicted),
         n_pairs_matched=n_pairs_matched,
         n_relations=len(pairs),
         n_relations_matched=sum(p in matched_relations for p in pairs),
@@ -329,8 +393,10 @@ def bootstrap_cis(
 # Run-level entrypoint
 # --------------------------------------------------------------------------- #
 NOTES = [
-    "Predicate is ignored: a triple counts if its subject and object match the two entities "
-    "of any BioRED relation in the same abstract, in either order.",
+    "Pair matchers (exact, relaxed, contains) ignore the predicate: a triple counts if its subject "
+    "and object match the two entities of any BioRED relation in the same abstract, in either order.",
+    "+rel matchers also require the predicate to map to that relation's BioRED type (relation_types). "
+    "Nothing maps to Cotreatment, Comparison or Conversion, so +rel never recalls those.",
     "BioRED misses some true relations, so precision is a lower bound.",
     "BioRED relations are document-level; the two entities can sit in different sentences.",
     "Mention matching is surface-only, against the entity's mention strings in that abstract; "
@@ -338,7 +404,8 @@ NOTES = [
     "The contains matcher is lenient (a phrase like 'residual ARSA activity' hits the gene ARSA): "
     "read it as an upper bound next to exact, not as the headline number.",
     "Embedding matcher not implemented yet (out of scope for this version).",
-    "All candidate rows are scored, retry attempts included.",
+    "scored_set 'kept': a run with judges is scored on its output only, attempt-0 passes plus accepted "
+    "retries; rejected attempts are not output. scored_set 'all': no judges ran, every row is output.",
 ]
 
 
@@ -372,8 +439,41 @@ def _load_run(run_dir: Path) -> tuple[str, str, str, int, int]:
     return str(record.get("run_id", "")), str(record.get("config_hash", "")), split, seed, resamples
 
 
+def _kept(run_dir: Path, rows: list[Candidate]) -> tuple[list[Candidate], str]:
+    """The triples a run output, and which set that is (``"kept"`` or ``"all"``).
+
+    A run without judges outputs every row. A judged run (it has
+    ``trajectories.jsonl``) outputs its attempt-0 passes plus each chain's accepted
+    retry; a rejected attempt is not output, even when it happens to be right.
+    Cross-checked against ``results.json``'s ``n_final_accepted`` when present.
+    """
+    trajectories = run_dir / _TRAJECTORIES_FILENAME
+    if not trajectories.is_file():
+        return rows, "all"
+    roots: set[str] = set()
+    accepted: set[str] = set()
+    with trajectories.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            if line.strip():
+                chain = orjson.loads(line)
+                if chain.get("root_cand_id"):
+                    roots.add(chain["root_cand_id"])
+                if chain.get("accepted_cand_id"):
+                    accepted.add(chain["accepted_cand_id"])
+    kept = [c for c in rows if (c.attempt_index == 0 and c.cand_id not in roots) or c.cand_id in accepted]
+    results_path = run_dir / "results.json"
+    if results_path.is_file():
+        expected = orjson.loads(results_path.read_bytes()).get("n_final_accepted")
+        if isinstance(expected, int) and expected != len(kept):
+            raise ValueError(
+                f"{run_dir}: rebuilt {len(kept)} kept triples from {_TRAJECTORIES_FILENAME}, "
+                f"but results.json says n_final_accepted={expected}"
+            )
+    return kept, "kept"
+
+
 def score_run(run_dir: Path, data_root: Path) -> dict[str, Any]:
-    """Read a run's candidates + config and BioRED's reference relations; return the report."""
+    """Read a run's kept candidates + config and BioRED's reference relations; return the report."""
     run_dir, data_root = Path(run_dir), Path(data_root)
     run_id, cfg_hash, split, seed, resamples = _load_run(run_dir)
 
@@ -383,17 +483,20 @@ def score_run(run_dir: Path, data_root: Path) -> dict[str, Any]:
         raise ValueError(f"split {split!r} not found in {data_root / SPLITS_FILE}")
 
     candidates_path = run_dir / "candidates.jsonl"
-    candidates: list[Candidate] = []
+    rows: list[Candidate] = []
     if candidates_path.is_file():
         for row in read_rows(candidates_path, table="candidates"):
             assert isinstance(row, Candidate)
             if run_id and row.run_id != run_id:
                 raise ValueError(f"{candidates_path}: row from run {row.run_id}, expected {run_id}")
-            candidates.append(row)
+            rows.append(row)
+    candidates, scored_set = _kept(run_dir, rows)
 
     by_passage: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    predicates: dict[str, list[str]] = defaultdict(list)
     for cand in candidates:
         by_passage[cand.passage_id].append((cand.subject.surface, cand.object.surface))
+        predicates[cand.passage_id].append(cand.predicate.surface)
     passage_ids = sorted(set(split_ids) | set(by_passage))
     wanted = set(passage_ids)
 
@@ -406,10 +509,25 @@ def score_run(run_dir: Path, data_root: Path) -> dict[str, Any]:
                     relations[rel.passage_id].append(rel)
 
     indices = bootstrap_indices(len(passage_ids), resamples, seed)
+    specs: list[tuple[str, Normalizer, bool, str, Mapping[str, frozenset[str]] | None]] = [
+        (name, normalize, contains, definition, None)
+        for name, (normalize, contains, definition) in MATCHERS.items()
+    ]
+    for name, (base, definition) in RELATION_MATCHERS.items():
+        normalize, contains, _ = MATCHERS[base]
+        specs.append((name, normalize, contains, definition, RELATION_TYPES))
     per_matcher: dict[str, Any] = {}
-    for name, (normalize, contains, definition) in MATCHERS.items():
+    for name, normalize, contains, definition, relation_types in specs:
         scores = [
-            score_passage(by_passage[p], relations[p], normalize, contains=contains) for p in passage_ids
+            score_passage(
+                by_passage[p],
+                relations[p],
+                normalize,
+                contains=contains,
+                predicates=predicates[p] if relation_types is not None else None,
+                relation_types=relation_types,
+            )
+            for p in passage_ids
         ]
         total, point, cis = _sum(scores), metrics(scores), bootstrap_cis(scores, indices)
         counts = {
@@ -441,6 +559,8 @@ def score_run(run_dir: Path, data_root: Path) -> dict[str, Any]:
         "n_passages_with_no_candidates": sum(1 for p in passage_ids if not by_passage[p]),
         "n_passages_outside_split": len(set(by_passage) - set(split_ids)),
         "n_passages_without_reference_relations": sum(1 for p in passage_ids if not relations[p]),
+        "scored_set": scored_set,
+        "n_candidate_rows": len(rows),
         "n_candidates": len(candidates),
         "n_candidates_by_attempt": {str(k): attempts[k] for k in sorted(attempts)},
         "candidates_file_present": candidates_path.is_file(),
@@ -456,6 +576,7 @@ def score_run(run_dir: Path, data_root: Path) -> dict[str, Any]:
             "seed": seed,
         },
         "matchers": per_matcher,
+        "relation_types": {predicate: sorted(types) for predicate, types in RELATION_TYPES.items()},
         "matchers_not_implemented": {"embedding": "out of scope for now"},
         "notes": NOTES,
     }
@@ -487,12 +608,13 @@ def format_summary(report: Mapping[str, Any]) -> str:
     lines = [
         f"{report['metric']}  run={report['run_id']}  split={report['split']}",
         f"passages={report['n_passages']} (no candidates: {report['n_passages_with_no_candidates']})  "
-        f"candidates={report['n_candidates']}  reference relations={report['n_reference_relations']}",
+        f"candidates={report['n_candidates']} ({report['scored_set']} of {report['n_candidate_rows']} rows)  "
+        f"reference relations={report['n_reference_relations']}",
         f"95% CI: percentile bootstrap over passages, {report['bootstrap']['resamples']} resamples",
         "",
-        f"{'matcher':<9}{'triple_P':<24}{'pair_P':<24}{'recall':<24}{'F1':<24}same_entity",
+        f"{'matcher':<13}{'triple_P':<24}{'pair_P':<24}{'recall':<24}{'F1':<24}same_entity",
     ]
     for name, entry in report["matchers"].items():
         cells = "".join(f"{_cell(entry[rate]):<24}" for rate in RATES)
-        lines.append(f"{name:<9}{cells}{entry['n_same_entity']}")
+        lines.append(f"{name:<13}{cells}{entry['n_same_entity']}")
     return "\n".join(lines)

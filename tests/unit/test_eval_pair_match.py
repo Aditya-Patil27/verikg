@@ -6,6 +6,7 @@ Every test writes into ``tmp_path``; nothing reads the repo's real data/ or runs
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,9 +18,11 @@ from typer.testing import CliRunner
 
 from verikg.cli import app
 from verikg.common.jsonl import write_rows
+from verikg.common.reasons import ReasonCode
 from verikg.common.schemas import Candidate, Term
 from verikg.eval.pair_match import (
     OUTPUT_FILENAME,
+    RELATION_TYPES,
     PassageScore,
     bootstrap_cis,
     bootstrap_indices,
@@ -32,16 +35,22 @@ from verikg.eval.pair_match import (
 )
 from verikg.ingest.biored import ReferenceEntity, ReferenceRelation
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 RUN_ID = "run_2026_09_14_abcdef"
 PSG_A = "psg:pubmed:1:0"
 PSG_B = "psg:pubmed:2:0"
 
 
-def rel(e1: tuple[str, list[str]], e2: tuple[str, list[str]], passage: str = PSG_A) -> ReferenceRelation:
+def rel(
+    e1: tuple[str, list[str]],
+    e2: tuple[str, list[str]],
+    passage: str = PSG_A,
+    relation_type: str = "Association",
+) -> ReferenceRelation:
     return ReferenceRelation(
         doc_id=f"doc:pubmed:{passage.split(':')[2]}",
         passage_id=passage,
-        relation_type="Association",
+        relation_type=relation_type,
         novelty="No",
         entity1=ReferenceEntity(ids=[e1[0]], type="Chemical", mentions=e1[1]),
         entity2=ReferenceEntity(ids=[e2[0]], type="Disease", mentions=e2[1]),
@@ -141,6 +150,68 @@ def test_unmatched_relation_and_wrong_pair() -> None:
     rels = [rel(ASPIRIN, HEADACHE), rel(ASPIRIN, FEVER)]
     score = score_passage([("aspirin", "fever")], rels, normalize_exact)
     assert (score.n_relations_matched, score.n_relations) == (1, 2)
+
+
+# --------------------------------------------------------------------------- #
+# Relation-aware matching (+rel matchers)
+# --------------------------------------------------------------------------- #
+def test_relation_aware_match_needs_a_predicate_of_the_gold_type() -> None:
+    rels = [rel(ASPIRIN, HEADACHE, relation_type="Negative_Correlation")]
+    pair = [("aspirin", "headache")]
+    typed = {"relation_types": RELATION_TYPES}
+    assert score_passage(pair, rels, normalize_exact, predicates=["treats"], **typed).n_relations_matched == 1
+    assert score_passage(pair, rels, normalize_exact, predicates=["causes"], **typed).n_relations_matched == 0
+    assert score_passage(pair, rels, normalize_exact).n_relations_matched == 1  # pair-only ignores it
+
+
+def test_an_unknown_predicate_never_matches_a_relation() -> None:
+    rels = [rel(ASPIRIN, HEADACHE)]
+    score = score_passage(
+        [("aspirin", "headache")],
+        rels,
+        normalize_exact,
+        predicates=["maps to"],
+        relation_types=RELATION_TYPES,
+    )
+    assert score.n_candidates_matched == 0
+
+
+def test_predicate_spelling_is_normalised_before_the_lookup() -> None:
+    rels = [rel(ASPIRIN, HEADACHE)]
+    score = score_passage(
+        [("aspirin", "headache")],
+        rels,
+        normalize_exact,
+        predicates=["Associated with"],
+        relation_types=RELATION_TYPES,
+    )
+    assert score.n_candidates_matched == 1
+
+
+def test_one_pair_under_two_predicates_is_two_predicted_units() -> None:
+    rels = [rel(ASPIRIN, HEADACHE, relation_type="Negative_Correlation")]
+    score = score_passage(
+        [("aspirin", "headache"), ("aspirin", "headache")],
+        rels,
+        normalize_exact,
+        predicates=["treats", "causes"],
+        relation_types=RELATION_TYPES,
+    )
+    assert (score.n_pairs_matched, score.n_pairs) == (1, 2)
+
+
+def test_predicates_must_line_up_with_candidates() -> None:
+    with pytest.raises(ValueError, match="predicates"):
+        score_passage(
+            [("aspirin", "headache")], [], normalize_exact, predicates=[], relation_types=RELATION_TYPES
+        )
+
+
+def test_relation_types_cover_exactly_the_prompts_relation_vocabulary() -> None:
+    """The same one-vocabulary rule the verifier follows (test_verify_shacl.py)."""
+    text = (REPO_ROOT / "prompts" / "extract.v2.md").read_text(encoding="utf-8")
+    relations = re.findall(r"preferably one of:\s*([^.]+)\.", text)[1]
+    assert set(RELATION_TYPES) == {word.strip() for word in relations.split(",")}
 
 
 def test_metrics_undefined_without_denominator() -> None:
@@ -247,13 +318,17 @@ def _hex(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def make_candidate(passage: str, subject: str, obj: str, index: int) -> Candidate:
+def make_candidate(
+    passage: str, subject: str, obj: str, index: int, *, attempt: int = 0, retry_of: str | None = None
+) -> Candidate:
     return Candidate(
         cand_id=f"cand:{_hex(f'{passage}{index}')}",
         passage_id=passage,
         run_id=RUN_ID,
         config_hash="cfg:abcdef123456",
-        attempt_index=0,
+        attempt_index=attempt,
+        retry_of=retry_of,
+        triggering_reason=ReasonCode.NO_SPAN_SUPPORT if attempt else None,
         subject=Term(surface=subject),
         predicate=Term(surface="treats"),
         object=Term(surface=obj),
@@ -306,13 +381,65 @@ def test_score_run_end_to_end(run_env: tuple[Path, Path]) -> None:
     assert (exact["pair_precision"]["matched"], exact["pair_precision"]["total"]) == (2, 3)
     assert (exact["relation_recall"]["matched"], exact["relation_recall"]["total"]) == (1, 2)
     assert exact["relation_recall"]["value"] == 0.5
-    assert set(report["matchers"]) == {"exact", "relaxed", "contains"}
+    assert set(report["matchers"]) == {"exact", "relaxed", "contains", "exact+rel", "contains+rel"}
+    assert report["scored_set"] == "all"  # no judges ran: every row is the output
+    assert report["n_candidate_rows"] == 3
     assert "embedding" in report["matchers_not_implemented"]
     assert report["bootstrap"] == {
         "unit": "passage", "method": "percentile", "confidence": 0.95, "resamples": 200, "seed": 7,
     }  # fmt: skip
     assert len(report["notes"]) >= 4
     assert score_run(run, data) == report  # deterministic
+
+
+def judged_run(run: Path, *, n_final_accepted: int = 2) -> None:
+    """Rewrite ``run`` as a retry run: two chains, one recovered, one not.
+
+    c0 passed at attempt 0; c1 failed and its retry c2 was accepted; c3 failed and
+    its retry c4 failed too. The run kept c0 and c2 only.
+    """
+    c0 = make_candidate(PSG_A, "Aspirin", "headaches", 0)
+    c1 = make_candidate(PSG_A, "aspirin", "nausea", 1)
+    c2 = make_candidate(PSG_A, "aspirin", "headache", 2, attempt=1, retry_of=c1.cand_id)
+    c3 = make_candidate(PSG_B, "aspirin", "fever", 3)
+    c4 = make_candidate(PSG_B, "ASA", "fever", 4, attempt=1, retry_of=c3.cand_id)
+    (run / "candidates.jsonl").unlink()  # the fixture's table; tables refuse overwrites
+    write_rows(run / "candidates.jsonl", [c0, c1, c2, c3, c4], table="candidates")
+    chains = [
+        {
+            "chain_id": "chain:1",
+            "root_cand_id": c1.cand_id,
+            "termination": "accepted",
+            "accepted_cand_id": c2.cand_id,
+        },
+        {
+            "chain_id": "chain:2",
+            "root_cand_id": c3.cand_id,
+            "termination": "budget_exhausted",
+            "accepted_cand_id": None,
+        },
+    ]
+    (run / "trajectories.jsonl").write_bytes(b"".join(orjson.dumps(c) + b"\n" for c in chains))
+    (run / "results.json").write_bytes(orjson.dumps({"run_id": RUN_ID, "n_final_accepted": n_final_accepted}))
+
+
+def test_a_judged_run_is_scored_on_the_triples_it_kept(run_env: tuple[Path, Path]) -> None:
+    """A rejected triple is not the system's output, even when it happens to be right (c3, c4)."""
+    run, data = run_env
+    judged_run(run)
+    report = score_run(run, data)
+    assert report["scored_set"] == "kept"
+    assert (report["n_candidates"], report["n_candidate_rows"]) == (2, 5)
+    assert report["n_candidates_by_attempt"] == {"0": 1, "1": 1}
+    exact = report["matchers"]["exact"]
+    assert (exact["relation_recall"]["matched"], exact["relation_recall"]["total"]) == (1, 2)
+
+
+def test_a_kept_count_that_disagrees_with_results_json_is_refused(run_env: tuple[Path, Path]) -> None:
+    run, data = run_env
+    judged_run(run, n_final_accepted=3)
+    with pytest.raises(ValueError, match="n_final_accepted"):
+        score_run(run, data)
 
 
 def test_score_run_rejects_unknown_split(run_env: tuple[Path, Path]) -> None:
