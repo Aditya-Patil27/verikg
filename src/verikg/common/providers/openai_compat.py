@@ -367,11 +367,20 @@ class OpenAICompatProvider:
         return parse_response(req, self._post(body), self.name)
 
     def _post(self, body: Mapping[str, Any]) -> Mapping[str, Any]:
-        """POST with bounded exponential backoff over transient failures only."""
+        """POST with bounded exponential backoff over transient failures only.
+
+        With several keys, a 429 hands the call to the next key at once. Only when
+        every key has answered 429 in a row does the call wait: keys of one account
+        share one quota (checked live 2026-09-21), so hopping on would only spend
+        the attempt budget without waiting. Hops are free; each wait uses one of
+        ``max_attempts`` rounds.
+        """
         url = f"{self._base_url}/chat/completions"
         last_error: OpenAICompatHTTPError | None = None
+        attempt = 0
+        limited_keys = 0  # keys that answered 429 in a row since the last wait
 
-        for attempt in range(self._max_attempts):
+        while True:
             current_key = self._api_keys[self._current_key_idx]
             headers = {"Authorization": f"Bearer {current_key}", "Content-Type": "application/json"}
             retry_after: float | None = None
@@ -422,14 +431,20 @@ class OpenAICompatProvider:
                 last_error = error
                 retry_after = retry_after_seconds(response.headers)
 
-                # Rotate key on 429 rate limit
                 if response.status_code == 429 and len(self._api_keys) > 1:
+                    # After a full cycle this lands back on the key limited first,
+                    # which has had the longest to recover.
                     self._current_key_idx = (self._current_key_idx + 1) % len(self._api_keys)
-                    retry_after = 0.0  # try next key immediately
+                    limited_keys += 1
+                    if limited_keys < len(self._api_keys):
+                        continue
 
-            if attempt + 1 < self._max_attempts:
-                delay = retry_after if retry_after is not None else self._backoff_base_s * (2**attempt)
-                self._sleep(min(delay, self._max_backoff_s))
+            limited_keys = 0
+            attempt += 1
+            if attempt >= self._max_attempts:
+                break
+            delay = retry_after if retry_after is not None else self._backoff_base_s * (2 ** (attempt - 1))
+            self._sleep(min(delay, self._max_backoff_s))
 
         raise OpenAICompatHTTPError(
             f"giving up after {self._max_attempts} attempt(s); last failure: {last_error}"

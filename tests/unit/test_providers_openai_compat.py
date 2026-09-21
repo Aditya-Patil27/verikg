@@ -343,6 +343,100 @@ def test_transport_errors_are_retried_and_wrapped() -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Several keys (GROQ_API_KEY=a,b,c)
+# --------------------------------------------------------------------------- #
+KEYS = ["gsk_KEY-A", "gsk_KEY-B", "gsk_KEY-C"]  # nosemgrep: generic-api-key
+
+
+def bearer(request: httpx.Request) -> str:
+    return request.headers["authorization"].removeprefix("Bearer ")
+
+
+def test_a_rate_limited_key_hands_over_to_the_next_key_at_once() -> None:
+    used: list[str] = []
+    slept: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        used.append(bearer(request))
+        return httpx.Response(429 if len(used) == 1 else 200, json=ok_payload())
+
+    provider(handler, api_key=",".join(KEYS[:2]), sleep=slept.append).complete(groq_request())
+    assert used == ["gsk_KEY-A", "gsk_KEY-B"]
+    assert sum(slept) == 0.0
+
+
+def test_the_key_that_worked_is_tried_first_on_the_next_call() -> None:
+    used: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        used.append(bearer(request))
+        return httpx.Response(429 if len(used) == 1 else 200, json=ok_payload())
+
+    p = provider(handler, api_key=",".join(KEYS[:2]))
+    p.complete(groq_request())
+    p.complete(groq_request())
+    assert used == ["gsk_KEY-A", "gsk_KEY-B", "gsk_KEY-B"]
+
+
+def test_when_every_key_is_rate_limited_it_waits_before_trying_again() -> None:
+    """Keys of one Groq account share one quota, so hopping between them cannot help."""
+    used: list[str] = []
+    slept: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        used.append(bearer(request))
+        if len(used) <= len(KEYS):
+            return httpx.Response(429, headers={"Retry-After": "7"}, text="rate limited")
+        return httpx.Response(200, json=ok_payload())
+
+    provider(handler, api_key=",".join(KEYS), sleep=slept.append).complete(groq_request())
+    assert used == [*KEYS, "gsk_KEY-A"]
+    assert slept == [7.0]
+
+
+def test_same_account_keys_do_not_use_up_the_attempt_budget() -> None:
+    """Found 2026-09-21: five keys on one account gave up after four zero-wait hops."""
+    keys = [f"gsk_KEY-{i}" for i in range(5)]
+    used: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        used.append(bearer(request))
+        if len(used) <= len(keys):
+            return httpx.Response(429, text="rate limited")
+        return httpx.Response(200, json=ok_payload())
+
+    assert provider(handler, api_key=",".join(keys)).complete(groq_request()).input_tokens == 137
+    assert used == [*keys, keys[0]]
+
+
+def test_rotation_is_still_bounded_when_every_key_stays_limited() -> None:
+    used: list[str] = []
+    slept: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        used.append(bearer(request))
+        return httpx.Response(429, text="rate limited")
+
+    p = provider(handler, api_key=",".join(KEYS[:2]), max_attempts=3, sleep=slept.append)
+    with pytest.raises(OpenAICompatHTTPError, match="giving up after 3"):
+        p.complete(groq_request())
+    assert len(used) == 3 * 2  # every key, in each of the max_attempts rounds
+    assert slept == [1.0, 2.0]  # one wait between rounds, none after the last
+
+
+def test_server_errors_do_not_switch_keys() -> None:
+    """A 5xx is the provider's trouble, not this key's quota."""
+    used: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        used.append(bearer(request))
+        return httpx.Response(503 if len(used) == 1 else 200, json=ok_payload())
+
+    provider(handler, api_key=",".join(KEYS[:2])).complete(groq_request())
+    assert used == ["gsk_KEY-A", "gsk_KEY-A"]
+
+
+# --------------------------------------------------------------------------- #
 # Secrets
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("status", [400, 401, 403, 429, 500])
