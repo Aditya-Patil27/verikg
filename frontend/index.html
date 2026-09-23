@@ -3,315 +3,287 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VeriKG Platform & Review Workbench</title>
-  <meta name="description" content="Verification-in-the-loop LLM agents for hallucination-resistant knowledge graph construction">
+  <title>VeriKG — Biomedical Evidence & Knowledge Graph Workbench</title>
+  <meta name="description" content="Clinical triple extraction, verification-in-the-loop, and UMLS knowledge graph construction from PubMed literature.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-  <!-- Global Application Header -->
+  <!-- Clinical Application Header -->
   <header class="app-header">
-    <div class="logo-area">
-      <div class="logo-badge">VKG</div>
-      <div class="logo-text">
-        <h1>VeriKG Platform</h1>
-        <div class="logo-subtitle">Verification-in-the-Loop KG Construction</div>
+    <div class="brand-section">
+      <div class="brand-logo">
+        <div class="brand-icon">VKG</div>
+        <span class="brand-title">VeriKG Medical Workbench</span>
       </div>
+      <span class="brand-tag">UMLS & PubMed Core</span>
     </div>
 
-    <!-- Navigation Pills -->
+    <!-- Navigation Tabs -->
     <nav class="nav-tabs">
-      <button class="nav-tab active" data-tab="review">
-        <span>📝</span> Human Review Queue (FR-9)
-      </button>
-      <button class="nav-tab" data-tab="graph">
-        <span>🌐</span> Knowledge Graph Browser (FR-10.2)
-      </button>
-      <button class="nav-tab" data-tab="verify">
-        <span>⚡</span> Constraint Verifier (FR-5)
-      </button>
-      <button class="nav-tab" data-tab="tables">
-        <span>📊</span> Data Tables & Status
-      </button>
+      <button class="nav-tab active" data-tab="review">Literature Review & Curation</button>
+      <button class="nav-tab" data-tab="graph">Knowledge Graph Explorer</button>
+      <button class="nav-tab" data-tab="verify">UMLS Constraint Validator</button>
+      <button class="nav-tab" data-tab="tables">Registry & Data Tables</button>
     </nav>
 
     <!-- Header Status Indicator -->
     <div class="header-status">
-      <div class="status-pill">
-        <span class="status-dot"></span>
-        <span id="backendStatus">FastAPI Connected</span>
-      </div>
+      <span class="status-dot"></span>
+      <span id="backendStatus">FastAPI Backend Online</span>
     </div>
   </header>
 
-  <!-- Main Workspaces Container -->
+  <!-- Main Container -->
   <main class="main-content">
     
-    <!-- TAB 1: Human Review Queue (FR-9) -->
+    <!-- TAB 1: Clinical Literature Review & Curation (FR-9) -->
     <section id="tab-review" class="tab-pane active">
-      <div class="review-layout">
-        <!-- Left Sidebar: Queue Items -->
-        <aside class="queue-sidebar">
-          <div class="sidebar-header">
-            <h2><span>📋</span> Candidates Queue</h2>
-            <span class="queue-counter" id="queueCount">0 Items</span>
-          </div>
-          <div class="queue-list" id="queueList">
-            <!-- Dynamically populated queue cards -->
-          </div>
-        </aside>
+      
+      <!-- Top Stepper & Citation Navigation Bar -->
+      <div class="review-top-bar">
+        <div class="stepper-nav">
+          <button class="stepper-btn" id="btnPrevCandidate">◀ Previous</button>
+          <span class="stepper-counter" id="stepperCounter">Citation 1 of 5</span>
+          <button class="stepper-btn" id="btnNextCandidate">Next ▶</button>
+          <select id="quickCandidateSelect" class="clinical-input" style="padding: 0.25rem 0.6rem; font-size: 0.8rem; width: 280px; margin-left: 0.5rem;">
+            <!-- Populated via JS -->
+          </select>
+        </div>
 
-        <!-- Right: Detail Review Workspace -->
-        <div class="review-workspace" id="reviewDetailArea">
-          <!-- Workspace Header -->
-          <div class="workspace-header">
-            <div class="meta-tags">
-              <span class="tag-doc" id="docIdBadge">doc:pubmed:...</span>
-              <span class="badge badge-pending" id="attemptBadge">Attempt 0</span>
-              <span class="badge badge-retry" id="retryBadge" style="display:none;">Retried</span>
-            </div>
-            
-            <!-- Stopwatch Widget (FR-9.3) -->
-            <div class="stopwatch-widget">
-              <span class="timer-label">Review Timer:</span>
-              <span class="timer-display" id="stopwatchDisplay">00:00</span>
-              <button class="tool-btn" id="btnPauseTimer" title="Pause / Resume timer">⏸️</button>
-              <button class="tool-btn" id="btnResetTimer" title="Reset timer">🔄</button>
-            </div>
-          </div>
+        <div class="timer-pill">
+          <span>Review Time:</span>
+          <span class="timer-digits" id="stopwatchDisplay">00:00</span>
+          <button class="btn-timer-ctrl" id="btnPauseTimer" title="Pause / Resume">⏸</button>
+          <button class="btn-timer-ctrl" id="btnResetTimer" title="Reset">↺</button>
+        </div>
+      </div>
 
-          <!-- Passage Context Card -->
-          <div class="passage-card">
-            <div class="card-title">
-              <span>Source Passage & Cited Span (ADR-002)</span>
-              <span id="spanMatchScoreBadge" style="font-size: 0.72rem; color: var(--color-cyan);">Match: 1.0</span>
+      <!-- Two-Column Clinical Workbench -->
+      <div class="review-columns">
+        
+        <!-- Left: Medical Literature Evidence (PubMed Abstract) -->
+        <div class="doc-panel">
+          <div class="doc-header">
+            <div class="doc-badges">
+              <span class="pmid-badge" id="docIdBadge">PMID: 31089853</span>
+              <span class="journal-badge" id="journalMetaBadge">PubMed Central • Systematic Review</span>
+              <span class="step-indicator pass" id="statusBadgeHeader" style="margin-left: auto;">Attempt 0</span>
             </div>
-            <div class="passage-text" id="passageTextContainer">
-              Select a candidate from the queue to inspect context.
-            </div>
+            <h2 class="doc-title" id="docTitleHeading">Metformin in the treatment of Type 2 Diabetes</h2>
           </div>
 
-          <!-- Triple Details Card -->
-          <div class="triple-display-card">
-            <div class="card-title">Extracted Candidate Triple</div>
-            <div class="triple-flow">
-              <div class="term-block">
-                <div class="term-surface" id="subjectSurface">—</div>
-                <div class="term-type" id="subjectType">Entity</div>
-                <div class="term-uri" id="subjectUri">UMLS:—</div>
-              </div>
-
-              <div class="predicate-block">
-                <span class="predicate-arrow">➔</span>
-                <span class="predicate-label" id="predicateSurface">—</span>
-              </div>
-
-              <div class="term-block">
-                <div class="term-surface" id="objectSurface">—</div>
-                <div class="term-type" id="objectType">Entity</div>
-                <div class="term-uri" id="objectUri">UMLS:—</div>
-              </div>
+          <div class="abstract-section">
+            <div class="section-label">Source Abstract & Cited Span</div>
+            <div class="abstract-text" id="passageTextContainer">
+              Loading source abstract...
             </div>
           </div>
 
-          <!-- Retry Trajectory Card (FR-9.1) -->
-          <div class="trajectory-card">
-            <div class="card-title">
-              <span>Retry Trajectory & Verification History (FR-9.1)</span>
-              <span style="font-size: 0.72rem; color: var(--text-muted);">Actionable feedback loop</span>
-            </div>
-            <div class="trajectory-steps" id="trajectoryContainer">
-              <!-- Dynamically populated retry attempts -->
-            </div>
-          </div>
-
-          <!-- Two-Axis Adjudication Form (Master Guide §3.4) -->
-          <div class="adjudication-card">
-            <div class="card-title" style="color: #fff;">
-              <span>Double-Annotation Adjudication (FR-9.2)</span>
-              <span style="font-size: 0.72rem; color: var(--accent-primary);">Gold Set Construction</span>
-            </div>
-
-            <div class="form-grid">
-              <!-- Axis 1: Grounded -->
-              <div class="form-group">
-                <label>1. Grounded Axis (Text-side)</label>
-                <div class="form-help">Is the triple entailed by the cited span?</div>
-                <div class="radio-group" id="groupGrounded">
-                  <div class="radio-btn" data-value="yes">Yes</div>
-                  <div class="radio-btn" data-value="partial">Partial</div>
-                  <div class="radio-btn" data-value="no">No</div>
-                </div>
-              </div>
-
-              <!-- Axis 2: Correct -->
-              <div class="form-group">
-                <label>2. Correct Axis (KG-side)</label>
-                <div class="form-help">Is the triple true per ground-truth knowledge?</div>
-                <div class="radio-group" id="groupCorrect">
-                  <div class="radio-btn" data-value="yes">Yes</div>
-                  <div class="radio-btn" data-value="unknown">Unknown</div>
-                  <div class="radio-btn" data-value="no">No</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Adjudication Footer -->
-            <div class="form-footer">
-              <div class="reviewer-input-wrap">
-                <label style="font-size: 0.8rem; color: var(--text-secondary);">Reviewer:</label>
-                <input type="text" id="reviewerIdInput" class="input-dark" value="Sanket Kolhe">
-                <input type="text" id="reviewNotesInput" class="input-dark" placeholder="Optional notes / rationale" style="width: 220px;">
-              </div>
-
-              <button class="btn-primary" id="btnSubmitAdjudication">
-                <span>💾</span> Commit Adjudication (gold.jsonl)
-              </button>
+          <!-- UMLS Verification Feedback & Retry Trajectory -->
+          <div class="verification-audit-box">
+            <div class="section-label" style="margin-bottom: 0.4rem;">Verification Loop & Constraint Feedback (FR-9.1)</div>
+            <div id="trajectoryContainer">
+              <!-- Dynamically populated attempts -->
             </div>
           </div>
         </div>
+
+        <!-- Right: Extracted Clinical Claim & Double-Annotation -->
+        <div class="curation-panel">
+          <div class="panel-title-row">
+            <span class="panel-title">Extracted Clinical Relation</span>
+            <span id="spanMatchBadge" style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--med-teal);">Evidence Match: 1.00</span>
+          </div>
+
+          <!-- Clinical Claim Triple Card -->
+          <div class="claim-card">
+            <div class="claim-node">
+              <div class="node-surface" id="subjectSurface">Metformin</div>
+              <div class="node-cui" id="subjectUri">UMLS:C0025598</div>
+              <div class="node-semtype" id="subjectType">Pharmacologic Substance</div>
+            </div>
+
+            <div class="claim-arrow">
+              <span class="arrow-label" id="predicateSurface">treats</span>
+              <div class="arrow-line"></div>
+            </div>
+
+            <div class="claim-node">
+              <div class="node-surface" id="objectSurface">Type 2 Diabetes</div>
+              <div class="node-cui" id="objectUri">UMLS:C0011860</div>
+              <div class="node-semtype" id="objectType">Disease or Syndrome</div>
+            </div>
+          </div>
+
+          <!-- Double-Annotation Questions (Master Guide §3.4) -->
+          <div class="question-block">
+            <div class="question-header">
+              <span class="question-title">1. Text Grounding (Text-side Entailment)</span>
+              <span class="question-desc">Does the highlighted sentence directly support this claim?</span>
+            </div>
+            <div class="choice-row" id="groupGrounded">
+              <button class="choice-chip" data-value="yes">Supported</button>
+              <button class="choice-chip" data-value="partial">Partially Supported</button>
+              <button class="choice-chip" data-value="no">Not Supported / Hallucinated</button>
+            </div>
+          </div>
+
+          <div class="question-block">
+            <div class="question-header">
+              <span class="question-title">2. Clinical Factuality (Ontology Consensus)</span>
+              <span class="question-desc">Is this relation true in established medical science?</span>
+            </div>
+            <div class="choice-row" id="groupCorrect">
+              <button class="choice-chip" data-value="yes">Clinically Accepted</button>
+              <button class="choice-chip" data-value="unknown">Uncertain / Disputed</button>
+              <button class="choice-chip" data-value="no">Clinically False</button>
+            </div>
+          </div>
+
+          <!-- Submit Bar -->
+          <div class="curation-submit-bar">
+            <div style="display: flex; gap: 0.5rem; align-items: center;">
+              <input type="text" id="reviewerIdInput" class="reviewer-input" value="Dr. Sanket Kolhe" placeholder="Reviewer signature" style="width: 160px;">
+              <input type="text" id="reviewNotesInput" class="reviewer-input" placeholder="Clinical notes (optional)" style="width: 200px;">
+            </div>
+
+            <button class="btn-commit" id="btnSubmitAdjudication">
+              Commit Adjudication
+            </button>
+          </div>
+        </div>
+
       </div>
     </section>
 
-    <!-- TAB 2: Knowledge Graph Browser (FR-10.2) -->
+    <!-- TAB 2: Knowledge Graph Explorer (FR-10.2) -->
     <section id="tab-graph" class="tab-pane">
-      <div class="graph-container">
-        <!-- Interactive Canvas -->
-        <div class="graph-canvas-wrap">
-          <div class="canvas-toolbar">
-            <button class="tool-btn" id="btnZoomIn" title="Zoom in">➕</button>
-            <button class="tool-btn" id="btnZoomOut" title="Zoom out">➖</button>
-            <button class="tool-btn" id="btnResetGraph" title="Reset view">🎯 Reset</button>
-            <button class="tool-btn" id="btnTogglePhysics">⏸️ Pause Force</button>
+      <div class="graph-layout">
+        <!-- Interactive Canvas Card -->
+        <div class="canvas-card">
+          <div class="canvas-tools">
+            <button class="canvas-tool-btn" id="btnZoomIn">+</button>
+            <button class="canvas-tool-btn" id="btnZoomOut">-</button>
+            <button class="canvas-tool-btn" id="btnResetGraph">Center</button>
+            <button class="canvas-tool-btn" id="btnTogglePhysics">Pause</button>
           </div>
 
           <canvas id="graphCanvas"></canvas>
 
-          <div class="graph-legend">
-            <div class="legend-item"><span class="legend-color" style="background: var(--color-cyan);"></span> Drug / Substance</div>
-            <div class="legend-item"><span class="legend-color" style="background: #f43f5e;"></span> Disease / Syndrome</div>
-            <div class="legend-item"><span class="legend-color" style="background: var(--color-purple);"></span> Sign / Symptom</div>
-            <div class="legend-item"><span class="legend-color" style="background: var(--color-warning);"></span> Gene / Protein</div>
+          <div class="graph-legend-box">
+            <div><span class="legend-dot" style="background: #0284c7;"></span>Drug</div>
+            <div><span class="legend-dot" style="background: #dc2626;"></span>Disease</div>
+            <div><span class="legend-dot" style="background: #7c3aed;"></span>Symptom</div>
+            <div><span class="legend-dot" style="background: #d97706;"></span>Gene/Protein</div>
           </div>
         </div>
 
-        <!-- Provenance-on-Click Drawer (FR-10.2) -->
-        <aside class="provenance-drawer" id="provenanceDrawer">
-          <div class="drawer-header">
-            <h3>Provenance Inspector</h3>
-            <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.2rem;">Click an edge or node to view source chain</div>
-          </div>
-
+        <!-- Slide-over Provenance Panel -->
+        <aside class="provenance-card" id="provenanceDrawer">
+          <div class="prov-title">Scientific Provenance (FR-10.2)</div>
           <div id="provenanceContent">
-            <div style="text-align: center; color: var(--text-muted); margin-top: 4rem;">
-              <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🔍</div>
-              <div>Select any edge in the graph to inspect exact source document, span offsets, and confidence.</div>
+            <div style="color: var(--text-muted); font-size: 0.85rem; text-align: center; margin-top: 2rem;">
+              Click any edge in the graph to view source citations, confidence score, and PubMed abstract quotes.
             </div>
           </div>
         </aside>
       </div>
     </section>
 
-    <!-- TAB 3: Constraint Verifier Playground (FR-5) -->
+    <!-- TAB 3: UMLS Constraint Validator (FR-5) -->
     <section id="tab-verify" class="tab-pane">
       <div class="verifier-layout">
-        <!-- Left: Tester Form -->
-        <div class="card-panel">
-          <div class="card-title">Live Schema Constraint Tester (FR-5)</div>
-          <div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 1rem;">
-            Test candidate triples live against the UMLS Semantic Network rules engine (<code style="color:var(--color-cyan)">configs/constraints/umls.v1.yaml</code>).
+        <!-- Input Panel -->
+        <div class="white-panel">
+          <h3 style="font-size: 1rem; font-weight: 700; color: var(--text-title);">UMLS Semantic Network Validator</h3>
+          <p style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.2rem;">
+            Test candidate clinical statements against declarative ontology constraints (configs/constraints/umls.v1.yaml).
+          </p>
+
+          <div class="preset-chip-row">
+            <button class="preset-chip" data-preset="valid_treats">Metformin treats Diabetes</button>
+            <button class="preset-chip" data-preset="invalid_domain">Diabetes treats Metformin (Violation)</button>
+            <button class="preset-chip" data-preset="valid_causes">Aspirin causes GI Bleeding</button>
+            <button class="preset-chip" data-preset="invalid_range">Lisinopril treats Gene (Violation)</button>
           </div>
 
-          <div style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">
-            Quick Presets:
-          </div>
-          <div class="preset-pills">
-            <button class="preset-btn" data-preset="valid_treats">✅ Metformin treats Diabetes</button>
-            <button class="preset-btn" data-preset="invalid_domain">❌ Diabetes treats Metformin (Domain Violation)</button>
-            <button class="preset-btn" data-preset="valid_causes">✅ Aspirin causes GI Bleeding</button>
-            <button class="preset-btn" data-preset="invalid_range">❌ Lisinopril treats Gene (Range Violation)</button>
-          </div>
-
-          <div style="margin-top: 1.5rem;">
-            <!-- Subject -->
-            <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.3rem; display: block;">Subject Term & Semantic Type</label>
-            <div class="input-row">
-              <input type="text" id="verifySubj" class="input-dark" placeholder="e.g. Aspirin">
-              <select id="verifySubjType" class="input-dark">
+          <div class="field-group">
+            <label class="field-label">Subject Entity & Type</label>
+            <div class="split-field">
+              <input type="text" id="verifySubj" class="clinical-input" placeholder="e.g. Aspirin">
+              <select id="verifySubjType" class="clinical-input">
                 <option value="Drug">Drug</option>
                 <option value="Disease">Disease</option>
                 <option value="Symptom">Symptom</option>
                 <option value="Gene">Gene</option>
               </select>
             </div>
+          </div>
 
-            <!-- Predicate -->
-            <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.3rem; display: block;">Predicate / Relation</label>
-            <div style="margin-bottom: 0.75rem;">
-              <select id="verifyPred" class="input-dark" style="width: 100%;">
-                <option value="treats">treats</option>
-                <option value="prevents">prevents</option>
-                <option value="causes">causes</option>
-                <option value="inhibits">inhibits</option>
-                <option value="has_ingredient">has_ingredient</option>
-              </select>
-            </div>
+          <div class="field-group">
+            <label class="field-label">Predicate / Clinical Relation</label>
+            <select id="verifyPred" class="clinical-input">
+              <option value="treats">treats</option>
+              <option value="prevents">prevents</option>
+              <option value="causes">causes</option>
+              <option value="inhibits">inhibits</option>
+              <option value="has_ingredient">has_ingredient</option>
+            </select>
+          </div>
 
-            <!-- Object -->
-            <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.3rem; display: block;">Object Term & Semantic Type</label>
-            <div class="input-row">
-              <input type="text" id="verifyObj" class="input-dark" placeholder="e.g. Headache">
-              <select id="verifyObjType" class="input-dark">
+          <div class="field-group">
+            <label class="field-label">Object Entity & Type</label>
+            <div class="split-field">
+              <input type="text" id="verifyObj" class="clinical-input" placeholder="e.g. Headache">
+              <select id="verifyObjType" class="clinical-input">
                 <option value="Disease">Disease</option>
                 <option value="Drug">Drug</option>
                 <option value="Symptom">Symptom</option>
                 <option value="Gene">Gene</option>
               </select>
             </div>
-
-            <button class="btn-primary" id="btnRunVerify" style="width: 100%; justify-content: center; margin-top: 0.75rem;">
-              <span>⚡</span> Run Schema Verification
-            </button>
           </div>
 
-          <!-- Dynamic Result Box -->
-          <div class="verdict-box" id="verdictBox">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-              <span style="font-size: 0.9rem; font-weight: 700;" id="verdictDecisionText">VERDICT</span>
-              <span class="badge" id="verdictReasonBadge" style="display: none;">REASON_CODE</span>
+          <button class="btn-commit" id="btnRunVerify" style="width: 100%; margin-top: 0.5rem;">
+            Run Constraint Check
+          </button>
+
+          <!-- Result Card -->
+          <div class="result-card" id="verdictBox">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+              <span id="verdictDecisionText" style="font-weight: 700; font-size: 0.9rem;">RESULT</span>
+              <span class="step-indicator" id="verdictReasonBadge" style="display: none;">CODE</span>
             </div>
-            <div style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5;" id="verdictDetailText">
-              Constraint details
+            <div id="verdictDetailText" style="font-size: 0.85rem; color: var(--text-title); line-height: 1.5;">
+              Details
             </div>
           </div>
         </div>
 
-        <!-- Right: Active Rules Reference -->
-        <div class="card-panel" style="overflow-y: auto; max-height: calc(100vh - 120px);">
-          <div class="card-title">Active Constraint Shapes (UMLS v1)</div>
-          <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 1rem;">
-            Loaded from <code style="color:var(--color-cyan)">configs/constraints/umls.v1.yaml</code> (FR-5.5)
-          </div>
-          <div id="rulesListContainer" style="display: flex; flex-direction: column; gap: 0.6rem;">
-            <!-- Dynamically populated from /api/verify/rules -->
+        <!-- Rules Reference -->
+        <div class="white-panel" style="overflow-y: auto; max-height: calc(100vh - 120px);">
+          <h3 style="font-size: 1rem; font-weight: 700; color: var(--text-title); margin-bottom: 0.6rem;">Active UMLS Shapes</h3>
+          <div id="rulesListContainer" style="display: flex; flex-direction: column; gap: 0.5rem;">
+            <!-- Rules dynamically populated -->
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 4: Data Tables & Status -->
+    <!-- TAB 4: Data Tables -->
     <section id="tab-tables" class="tab-pane">
       <div style="margin-bottom: 1.5rem;">
-        <h2 style="font-size: 1.25rem; font-weight: 700; color: #fff;">Canonical Data Contract Tables</h2>
-        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.3rem;">
-          Six append-only JSONL tables per Master Guide §3.5. Source of truth: <code style="color: var(--color-cyan);">schemas.py</code>.
+        <h2 style="font-size: 1.15rem; font-weight: 700; color: var(--text-title);">Data Registry & Contracts</h2>
+        <p style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.2rem;">
+          Six append-only JSONL tables defined in schemas.py ensuring audit-readiness and experiment reproducibility.
         </p>
       </div>
 
       <div class="tables-grid" id="tablesGrid">
-        <!-- Dynamically populated table cards -->
+        <!-- Tables injected here -->
       </div>
     </section>
 

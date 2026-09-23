@@ -57,6 +57,7 @@ class AdjudicationRequest(BaseModel):
 def get_review_queue() -> list[dict]:
     """Returns candidate triples with their passages, verdicts, and retry history."""
     passages = {p["passage_id"]: p for p in _read_jsonl("passages.jsonl")}
+    documents = {d["doc_id"]: d for d in _read_jsonl("documents.jsonl")}
     all_candidates = _read_jsonl("candidates.jsonl")
     cand_by_id = {c["cand_id"]: c for c in all_candidates}
     verdicts = _read_jsonl("verdicts.jsonl")
@@ -77,6 +78,8 @@ def get_review_queue() -> list[dict]:
     for cand in all_candidates:
         p_id = cand.get("passage_id")
         psg = passages.get(p_id, {})
+        d_id = psg.get("doc_id", "")
+        doc = documents.get(d_id, {})
         c_verdicts = verdicts_by_cand.get(cand["cand_id"], [])
 
         # Build retry trajectory (FR-9.1)
@@ -111,7 +114,9 @@ def get_review_queue() -> list[dict]:
             "cand_id": cand["cand_id"],
             "passage_id": p_id,
             "passage_text": psg.get("text", ""),
-            "doc_id": psg.get("doc_id", ""),
+            "doc_id": d_id,
+            "doc_external_id": doc.get("external_id", ""),
+            "doc_meta": doc.get("meta", {}),
             "span_start": cand.get("span_start", 0),
             "span_end": cand.get("span_end", len(cand.get("span_text", ""))),
             "span_text": cand.get("span_text", ""),
