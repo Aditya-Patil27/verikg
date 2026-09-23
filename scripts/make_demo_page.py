@@ -13,7 +13,7 @@ usage: uv run python scripts/make_demo_page.py
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -117,6 +117,13 @@ def node_id(surface: str) -> str:
     return " ".join(surface.lower().split())
 
 
+def _stage(bad: dict[str, Any] | None) -> str | None:
+    """Which judge rejected an attempt, or None when nothing did."""
+    if not bad:
+        return None
+    return "detect" if bad["verifier_id"].startswith("detect.") else "verify"
+
+
 def attempts_for(run: dict[str, Any], chain: dict[str, Any]) -> list[dict[str, Any]]:
     """Walk a retry chain into an ordered list of attempts, each with its verdicts."""
     by_id = {c["cand_id"]: c for c in run["_cands"]}
@@ -140,7 +147,7 @@ def attempts_for(run: dict[str, Any], chain: dict[str, Any]) -> list[dict[str, A
                 "ot": c["object"].get("type"),
                 "pred": c["predicate"]["surface"],
                 "ok": bool(vs) and bad is None,
-                "stage": ("detect" if bad["verifier_id"].startswith("detect.") else "verify") if bad else None,
+                "stage": _stage(bad),
                 "reason": bad.get("reason_code") if bad else None,
                 "detail": bad.get("detail") if bad else None,
                 "span": (c.get("span_text") or "")[:300],
@@ -314,7 +321,7 @@ def main() -> None:
         }
 
     data = {
-        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "table": table,
         "pairs": pairs,
         "reasons": reasons,

@@ -46,6 +46,13 @@ node_modules/
 dist/
 build/
 
+# The review viewer is generated: scripts/make_demo_page.py inlines the run data
+# into demo.template.html. Committing the output means a ~300 KB diff every time a
+# run lands, and a file whose numbers silently disagree with runs/ whenever someone
+# forgets to rebuild. The template and the generator are the sources; the page is
+# one command away.
+frontend/demo.html
+
 # OS / editor
 .DS_Store
 Thumbs.db

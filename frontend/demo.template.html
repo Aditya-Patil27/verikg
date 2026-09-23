@@ -1,487 +1,618 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VeriKG Review Console</title>
+<title>VeriKG Repair Room</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
-/* Light palette is the base; both dark paths redefine only tokens. Fonts degrade to
-   Georgia/Segoe/Consolas so the page is unchanged in substance with no network —
-   a review room is exactly where the wifi fails. */
+/* Committed to one dark world: this is shown on a projector in a lit room, where a
+   light theme washes out and a theme toggle is one more thing to fumble on stage.
+   Every colour is stated explicitly so the page never borrows a host ground. */
 :root{
-  --paper:#f6f7f8; --surface:#ffffff; --surface-2:#eef1f3; --sunken:#e7ebee;
-  --ink:#14181d; --ink-2:#4a5764; --ink-3:#77838f;
-  --line:#dbe1e6; --line-2:#c6ced6;
-  --accent:#0b6e6e; --accent-ink:#07504f; --accent-soft:#e0efee;
-  --pass:#15803d; --pass-soft:#e4f4e9; --fail:#b4212a; --fail-soft:#fbe6e7;
-  --warn:#a16207; --warn-soft:#fbf0dc;
-  --serif:"IBM Plex Serif",Georgia,"Times New Roman",serif;
-  --sans:"IBM Plex Sans","Segoe UI",system-ui,-apple-system,sans-serif;
+  --bg:#080c10; --panel:#10161c; --panel-2:#161e26; --line:#212d37; --line-2:#31404c;
+  --ink:#eaf0f4; --ink-2:#93a5b3; --ink-3:#64778a;
+  --accept:#2dd4bf; --reject:#ff5d6c; --retry:#ffb340; --focus:#38bdf8;
+  --display:"Archivo","Segoe UI",system-ui,-apple-system,sans-serif;
   --mono:"IBM Plex Mono",ui-monospace,Consolas,"Courier New",monospace;
-  --r:6px; --shadow:0 1px 2px rgba(20,24,29,.06),0 4px 12px rgba(20,24,29,.05);
-}
-@media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]){
-    --paper:#0e1216; --surface:#161b21; --surface-2:#1d242c; --sunken:#11161b;
-    --ink:#e6eaee; --ink-2:#98a6b4; --ink-3:#71808f;
-    --line:#2a333d; --line-2:#3a4650;
-    --accent:#45b8b3; --accent-ink:#7fd6d1; --accent-soft:#13312f;
-    --pass:#5bbd7c; --pass-soft:#14301f; --fail:#e5737c; --fail-soft:#37181b;
-    --warn:#d6a444; --warn-soft:#332711;
-    --shadow:0 1px 2px rgba(0,0,0,.4),0 4px 12px rgba(0,0,0,.3);
-  }
-}
-:root[data-theme="dark"]{
-  --paper:#0e1216; --surface:#161b21; --surface-2:#1d242c; --sunken:#11161b;
-  --ink:#e6eaee; --ink-2:#98a6b4; --ink-3:#71808f;
-  --line:#2a333d; --line-2:#3a4650;
-  --accent:#45b8b3; --accent-ink:#7fd6d1; --accent-soft:#13312f;
-  --pass:#5bbd7c; --pass-soft:#14301f; --fail:#e5737c; --fail-soft:#37181b;
-  --warn:#d6a444; --warn-soft:#332711;
-  --shadow:0 1px 2px rgba(0,0,0,.4),0 4px 12px rgba(0,0,0,.3);
 }
 *{box-sizing:border-box}
-html,body{margin:0}
+html,body{height:100%; margin:0}
 body{
-  background:var(--paper); color:var(--ink);
-  font:15px/1.55 var(--sans);
+  background:var(--bg); color:var(--ink);
+  font:17px/1.5 var(--display);
+  overflow:hidden;
   -webkit-font-smoothing:antialiased;
 }
-.wrap{max-width:1180px; margin:0 auto; padding:0 16px; padding-block:0 64px}
-h1,h2,h3{font-family:var(--serif); font-weight:600; text-wrap:balance; margin:0}
-a{color:var(--accent-ink)}
-code,.mono{font-family:var(--mono)}
-.num{font-variant-numeric:tabular-nums}
+button{font:inherit; color:inherit; cursor:pointer}
+:focus-visible{outline:3px solid var(--focus); outline-offset:2px}
 
-/* ---- header ---------------------------------------------------------- */
-header.top{
-  border-bottom:1px solid var(--line); background:var(--surface);
-  position:sticky; top:0; z-index:20;
+/* ── shell ─────────────────────────────────────────────────────────────── */
+.app{height:100%; display:grid; grid-template-rows:auto 1fr auto; min-height:0}
+
+header.bar{
+  display:flex; align-items:center; gap:20px; flex-wrap:wrap;
+  padding:14px 26px; border-bottom:1px solid var(--line); background:var(--panel);
 }
-.top-in{
-  max-width:1180px; margin:0 auto; padding:14px 16px;
-  display:flex; align-items:baseline; gap:14px; flex-wrap:wrap;
-}
-.brand{font-family:var(--serif); font-size:20px; font-weight:600; letter-spacing:-.01em}
-.brand .v{color:var(--accent)}
-.tag{
-  font:500 11px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase;
-  color:var(--ink-3); border:1px solid var(--line); border-radius:99px; padding:5px 9px;
-}
+.brand{font:700 25px/1 var(--display); letter-spacing:-.02em}
+.brand span{color:var(--accept)}
+.where{font:500 16px/1 var(--mono); color:var(--ink-2)}
+.where b{color:var(--ink); font-weight:600}
 .spacer{flex:1 1 auto}
-button.ghost{
-  font:500 12px var(--sans); color:var(--ink-2); background:var(--surface-2);
-  border:1px solid var(--line); border-radius:var(--r); padding:6px 11px; cursor:pointer;
+.gate{display:flex; align-items:center; gap:9px; font:600 15px var(--display)}
+.gate i{width:11px; height:11px; border-radius:50%; display:block}
+.gate.met i{background:var(--accept)} .gate.open i{background:var(--retry)}
+.btn{
+  background:var(--panel-2); border:1px solid var(--line-2); border-radius:8px;
+  padding:9px 16px; font:600 15px var(--display); color:var(--ink-2);
 }
-button.ghost:hover{border-color:var(--line-2); color:var(--ink)}
-button.ghost:focus-visible,[tabindex]:focus-visible,button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.btn:hover{color:var(--ink); border-color:var(--ink-3)}
 
-/* ---- section furniture ----------------------------------------------- */
-section{margin-top:40px}
-.sec-head{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:14px}
-.sec-head h2{font-size:19px}
-.sec-head .note{font-size:13px; color:var(--ink-3)}
-.lede{color:var(--ink-2); font-size:14px; max-width:68ch; margin:0 0 16px}
+/* ── stage ─────────────────────────────────────────────────────────────── */
+.stage{position:relative; display:grid; grid-template-columns:1fr 290px; min-height:0}
+.canvas-wrap{position:relative; min-width:0; min-height:0}
+canvas{display:block; width:100%; height:100%; touch-action:none}
 
-/* ---- gates ------------------------------------------------------------ */
-.gates{display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px}
-.gate{
-  background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
-  padding:15px 16px; display:flex; flex-direction:column; gap:7px;
+.legend{
+  position:absolute; left:22px; top:18px; display:flex; gap:20px; flex-wrap:wrap;
+  font:500 14px var(--mono); color:var(--ink-3); pointer-events:none;
 }
-.gate .k{font:500 11px/1 var(--mono); letter-spacing:.07em; text-transform:uppercase; color:var(--ink-3)}
-.gate .claim{font-size:14.5px; line-height:1.4}
-.verdict{display:inline-flex; align-items:center; gap:6px; font:600 12px var(--sans)}
-.verdict::before{content:""; width:8px; height:8px; border-radius:50%; background:currentColor}
-.v-met{color:var(--pass)} .v-open{color:var(--warn)} .v-no{color:var(--fail)}
+.legend b{display:inline-flex; align-items:center; gap:7px; font-weight:500}
+.legend b::before{content:""; width:22px; height:4px; border-radius:2px; background:currentColor}
+.lg-ok{color:var(--accept)} .lg-no{color:var(--reject)} .lg-fx{color:var(--retry)}
 
-/* ---- table ------------------------------------------------------------ */
-.scroll{overflow-x:auto; border:1px solid var(--line); border-radius:var(--r); background:var(--surface)}
-table{border-collapse:collapse; width:100%; min-width:720px; font-size:13.5px}
-th,td{padding:10px 13px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap}
-thead th{
-  font:600 10.5px/1.3 var(--mono); letter-spacing:.07em; text-transform:uppercase;
-  color:var(--ink-3); background:var(--surface-2); border-bottom:1px solid var(--line-2);
+/* ── right rail ────────────────────────────────────────────────────────── */
+.rail{
+  border-left:1px solid var(--line); background:var(--panel); padding:22px 20px;
+  display:flex; flex-direction:column; gap:22px; overflow-y:auto;
 }
-tbody tr:last-child td{border-bottom:0}
-tbody tr.best{background:var(--accent-soft)}
+.rail h2{
+  margin:0; font:600 12px/1 var(--mono); letter-spacing:.14em; text-transform:uppercase;
+  color:var(--ink-3);
+}
+.stat{display:flex; flex-direction:column; gap:3px}
+.stat .v{font:700 40px/1 var(--display); letter-spacing:-.03em; font-variant-numeric:tabular-nums}
+.stat .l{font:500 14px var(--display); color:var(--ink-2)}
+.stat.win .v{color:var(--accept)}
+.mini{display:flex; flex-direction:column; gap:11px}
+.mini .row{display:grid; grid-template-columns:1fr auto; gap:10px; align-items:baseline; font-size:15px}
+.mini .row .n{font:600 16px var(--mono); font-variant-numeric:tabular-nums}
+.mini .row.dim{color:var(--ink-3)}
+.mini .row .n.up{color:var(--accept)}
+.hr{height:1px; background:var(--line)}
+
+/* ── control bar ───────────────────────────────────────────────────────── */
+.control{border-top:1px solid var(--line); background:var(--panel); padding:16px 26px 18px}
+.control-top{display:flex; align-items:center; gap:22px; flex-wrap:wrap}
+.arms{display:flex; background:var(--bg); border:1px solid var(--line-2); border-radius:10px; padding:4px; gap:4px}
+.arms button{
+  border:0; background:none; border-radius:7px; padding:10px 20px;
+  font:600 16px var(--display); color:var(--ink-2);
+}
+.arms button[aria-pressed="true"]{background:var(--ink); color:var(--bg)}
+/* Capped: a two-step repair stretched across the full bar reads as a long journey,
+   which is the opposite of the point when targeted fixes it in one retry. */
+.timeline{display:flex; align-items:center; gap:0; flex:1 1 300px; min-width:0; max-width:540px}
+.tick{
+  position:relative; flex:1 1 0; min-width:0; border:0; background:none; padding:6px 4px 0;
+  display:flex; flex-direction:column; align-items:center; gap:7px;
+}
+.tick .dot{
+  width:26px; height:26px; border-radius:50%; border:2px solid var(--line-2);
+  background:var(--bg); color:var(--ink-3);
+  font:600 13px/22px var(--mono); text-align:center;
+}
+.tick .cap{font:500 13px var(--mono); color:var(--ink-3); white-space:nowrap}
+.tick.done .dot{border-color:var(--reject); color:var(--reject)}
+.tick.good .dot{border-color:var(--accept); background:var(--accept); color:var(--bg)}
+.tick[aria-current="true"] .dot{box-shadow:0 0 0 4px rgba(56,189,248,.25); border-color:var(--focus); color:var(--ink)}
+.tick[aria-current="true"] .cap{color:var(--ink)}
+.tick::after{content:""; position:absolute; left:50%; right:-50%; top:18px; height:2px; background:var(--line-2); z-index:-1}
+.tick:last-child::after{display:none}
+.play{background:var(--accept); border:0; border-radius:9px; padding:11px 22px; font:700 16px var(--display); color:#04201d}
+.play:hover{filter:brightness(1.08)}
+
+.verdict{
+  margin-top:15px; display:flex; align-items:flex-start; gap:15px; min-height:56px;
+  border-left:4px solid var(--line-2); padding:4px 0 4px 16px;
+}
+.verdict.fail{border-color:var(--reject)} .verdict.ok{border-color:var(--accept)}
+.verdict .code{
+  font:600 14px/1 var(--mono); letter-spacing:.06em; padding:8px 12px; border-radius:6px;
+  background:var(--panel-2); color:var(--ink-2); white-space:nowrap;
+}
+.verdict.fail .code{color:var(--reject)} .verdict.ok .code{color:var(--accept)}
+.verdict .msg{font:500 19px/1.4 var(--display); max-width:78ch}
+.verdict .msg em{color:var(--ink-2); font-style:normal; font-size:16px; display:block; margin-top:4px}
+
+/* ── overlay ───────────────────────────────────────────────────────────── */
+.sheet{
+  position:fixed; inset:0; background:rgba(4,7,10,.82); z-index:50;
+  display:flex; align-items:center; justify-content:center; padding:28px;
+}
+.sheet[hidden]{display:none}
+.sheet-in{
+  background:var(--panel); border:1px solid var(--line-2); border-radius:14px;
+  max-width:1060px; width:100%; max-height:100%; overflow:auto; padding:28px 30px;
+}
+.sheet h3{margin:0 0 6px; font:700 24px var(--display)}
+.sheet p.sub{margin:0 0 20px; color:var(--ink-2); font-size:16px; max-width:76ch}
+table{border-collapse:collapse; width:100%; font-size:16px}
+th,td{padding:12px 14px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap}
+thead th{font:600 12px/1 var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--ink-3)}
+tbody tr.best{background:rgba(45,212,191,.09)}
 td.sys{font-weight:600}
-td .sub{display:block; font:400 11px var(--mono); color:var(--ink-3); margin-top:2px}
-.ci{font:400 11px var(--mono); color:var(--ink-3); margin-left:5px}
-.chip{
-  display:inline-block; font:500 10.5px/1 var(--mono); letter-spacing:.04em;
-  padding:4px 7px; border-radius:4px; background:var(--surface-2); color:var(--ink-2);
-  border:1px solid var(--line);
-}
-.chip.off{color:var(--ink-3)}
-.chip.flag{background:var(--fail-soft); color:var(--fail); border-color:transparent}
+td .sub2{display:block; font:400 12px var(--mono); color:var(--ink-3); margin-top:3px}
+.ci{font:400 13px var(--mono); color:var(--ink-3); margin-left:6px}
+.pill{display:inline-block; font:500 12px/1 var(--mono); padding:5px 8px; border-radius:5px; background:var(--panel-2); color:var(--ink-2)}
+.pill.warn{color:var(--retry)}
+.bars{display:flex; flex-direction:column; gap:16px; margin-top:26px}
+.bar{display:grid; grid-template-columns:minmax(150px,220px) 1fr; gap:16px; align-items:center}
+.bar .lab{font:600 14px var(--mono)} .bar .lab span{display:block; font:400 14px var(--display); color:var(--ink-3); margin-top:2px}
+.bar .t{display:flex; flex-direction:column; gap:7px}
+.bar .b{display:flex; align-items:center; gap:10px; font-size:15px}
+.bar .b i{height:16px; border-radius:3px; display:block; min-width:3px}
+.bar .b.a i{background:var(--accept)} .bar .b.b i{background:var(--line-2)}
+.bar .b .w{width:74px; color:var(--ink-3); font:500 13px var(--mono)}
+.bar .b .v{color:var(--ink-2); font-variant-numeric:tabular-nums}
+.note{margin-top:24px; padding-top:16px; border-top:1px solid var(--line); color:var(--ink-3); font-size:14px; font-family:var(--mono); word-break:break-all}
+.keys{position:absolute; right:22px; bottom:16px; font:500 13px var(--mono); color:var(--ink-3); pointer-events:none}
 
-/* ---- pending callout -------------------------------------------------- */
-.callout{
-  border:1px solid var(--line); border-left:3px solid var(--warn);
-  background:var(--surface); border-radius:var(--r); padding:14px 16px;
-  display:flex; gap:13px; align-items:flex-start;
+@media (max-width:1100px){
+  .stage{grid-template-columns:1fr; grid-template-rows:1fr auto}
+  .rail{flex-direction:row; flex-wrap:wrap; border-left:0; border-top:1px solid var(--line); gap:18px 26px}
+  .keys{display:none}
 }
-.callout .k{font:600 11px/1 var(--mono); letter-spacing:.07em; text-transform:uppercase; color:var(--warn); padding-top:3px; white-space:nowrap}
-.callout p{margin:0; font-size:13.5px; color:var(--ink-2); max-width:72ch}
-
-/* ---- chain viewer ----------------------------------------------------- */
-.viewer{display:grid; grid-template-columns:minmax(230px,300px) 1fr; gap:18px; align-items:start}
-.caselist{
-  background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
-  overflow:hidden; display:flex; flex-direction:column; max-height:640px;
-}
-.filters{display:flex; gap:5px; padding:10px; border-bottom:1px solid var(--line); flex-wrap:wrap; background:var(--surface-2)}
-.filters button{
-  font:500 11px var(--sans); padding:5px 9px; border-radius:99px; cursor:pointer;
-  border:1px solid var(--line); background:var(--surface); color:var(--ink-2);
-}
-.filters button[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:#fff}
-:root[data-theme="dark"] .filters button[aria-pressed="true"],
-html:not([data-theme="light"]) .filters button[aria-pressed="true"]{color:#08201f}
-.cases{overflow-y:auto; flex:1 1 auto}
-.case{
-  display:block; width:100%; text-align:left; cursor:pointer; background:none;
-  border:0; border-bottom:1px solid var(--line); padding:11px 13px; color:inherit; font:inherit;
-}
-.case:hover{background:var(--surface-2)}
-.case[aria-current="true"]{background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent)}
-.case .t{font:500 12.5px/1.4 var(--mono); word-break:break-word}
-.case .m{display:flex; gap:7px; align-items:center; margin-top:5px; font-size:11px; color:var(--ink-3)}
-.dot{width:7px; height:7px; border-radius:50%; flex:0 0 auto}
-.d-targeted_only{background:var(--pass)} .d-both{background:var(--accent)}
-.d-neither{background:var(--ink-3)} .d-random_only{background:var(--warn)}
-
-.arms{display:grid; grid-template-columns:1fr 1fr; gap:14px}
-.arm{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); overflow:hidden}
-.arm > header{
-  padding:11px 14px; border-bottom:1px solid var(--line); background:var(--surface-2);
-  display:flex; justify-content:space-between; align-items:center; gap:10px;
-}
-.arm h3{font-size:14px}
-.arm h3 .sub{display:block; font:400 11px var(--sans); color:var(--ink-3); margin-top:2px}
-.outcome{font:600 11px var(--mono); letter-spacing:.04em; padding:4px 8px; border-radius:4px; white-space:nowrap}
-.o-accepted{background:var(--pass-soft); color:var(--pass)}
-.o-discarded{background:var(--fail-soft); color:var(--fail)}
-.steps{padding:13px 14px; display:flex; flex-direction:column; gap:0}
-.step{position:relative; padding:0 0 14px 26px}
-.step:last-child{padding-bottom:0}
-.step::before{ /* the rail that makes a retry sequence read as a sequence */
-  content:""; position:absolute; left:7px; top:17px; bottom:0; width:1px; background:var(--line-2);
-}
-.step:last-child::before{display:none}
-.step .n{
-  position:absolute; left:0; top:2px; width:15px; height:15px; border-radius:50%;
-  background:var(--surface-2); border:1px solid var(--line-2); color:var(--ink-3);
-  font:600 9px/15px var(--mono); text-align:center;
-}
-.step.ok .n{background:var(--pass); border-color:var(--pass); color:#fff}
-.triple{font:500 12.5px/1.5 var(--mono); word-break:break-word}
-.triple .p{color:var(--accent-ink); padding:0 2px}
-.triple .arrow{color:var(--ink-3)}
-.vd{margin-top:6px; display:flex; flex-direction:column; gap:4px}
-.vline{display:flex; gap:7px; align-items:baseline; font:400 11px/1.45 var(--mono); flex-wrap:wrap}
-.vline .st{color:var(--ink-3); min-width:42px}
-.vline .res{font-weight:600}
-.vline.pass .res{color:var(--pass)} .vline.fail .res{color:var(--fail)}
-.vline .why{color:var(--ink-2); font-family:var(--sans); font-size:11.5px; flex:1 1 200px}
-.span{
-  margin-top:7px; font:400 11.5px/1.5 var(--sans); color:var(--ink-2);
-  background:var(--sunken); border-radius:4px; padding:6px 9px;
-  border-left:2px solid var(--accent); word-break:break-word;
-}
-.span b{font-weight:600; color:var(--ink-3); font-family:var(--mono); font-size:10px; letter-spacing:.06em; display:block; margin-bottom:2px; text-transform:uppercase}
-
-/* ---- reason bars ------------------------------------------------------ */
-.bars{display:flex; flex-direction:column; gap:14px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:16px}
-.bar-row{display:grid; grid-template-columns:minmax(120px,190px) 1fr; gap:14px; align-items:center}
-.bar-row .lab{font:500 12px var(--mono); color:var(--ink-2); word-break:break-word}
-.bar-row .lab span{display:block; font:400 11px var(--sans); color:var(--ink-3)}
-.track{display:flex; flex-direction:column; gap:5px}
-.b{display:flex; align-items:center; gap:8px; font-size:11.5px}
-.b .fill{height:13px; border-radius:2px; min-width:2px}
-.b.t .fill{background:var(--accent)} .b.r .fill{background:var(--line-2)}
-.b .who{color:var(--ink-3); font:500 10.5px var(--mono); width:58px; flex:0 0 auto}
-.b .val{color:var(--ink-2); font-variant-numeric:tabular-nums}
-
-/* ---- footer ----------------------------------------------------------- */
-footer.foot{margin-top:48px; padding-top:18px; border-top:1px solid var(--line); color:var(--ink-3); font-size:12.5px}
-footer.foot dl{display:grid; grid-template-columns:auto 1fr; gap:5px 14px; margin:10px 0 0}
-footer.foot dt{font:500 11px var(--mono); text-transform:uppercase; letter-spacing:.06em}
-footer.foot dd{margin:0; font-family:var(--mono); font-size:11.5px; word-break:break-all}
-
-@media (max-width:900px){
-  .viewer{grid-template-columns:1fr}
-  .caselist{max-height:300px}
-  .arms{grid-template-columns:1fr}
-}
-@media (prefers-reduced-motion:reduce){*{transition:none!important; animation:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
+<div class="app">
 
-<header class="top">
-  <div class="top-in">
-    <span class="brand"><span class="v">Veri</span>KG</span>
-    <span class="tag" id="tag-split">dev · 100 passages</span>
+  <header class="bar">
+    <span class="brand"><span>Veri</span>KG</span>
+    <span class="where" id="where">—</span>
     <span class="spacer"></span>
-    <span class="tag" id="tag-gen">—</span>
-    <button class="ghost" id="theme" type="button">Theme</button>
+    <span class="gate met"><i></i>Loop runs end to end</span>
+    <span class="gate open"><i></i>Control arm still running</span>
+    <button class="btn" id="open-sheet" type="button">Results</button>
+  </header>
+
+  <div class="stage">
+    <div class="canvas-wrap">
+      <canvas id="cv"></canvas>
+      <div class="legend">
+        <b class="lg-ok">accepted</b>
+        <b class="lg-no">rejected</b>
+        <b class="lg-fx">under repair</b>
+      </div>
+      <div class="keys">← → step · T / R arm · N next case</div>
+    </div>
+
+    <aside class="rail">
+      <div>
+        <h2>This case</h2>
+        <div class="mini" id="case-mini"></div>
+      </div>
+      <div class="hr"></div>
+      <div class="stat win">
+        <span class="v" id="s-rel">—</span>
+        <span class="l">relation-name errors fixed by targeted retry, of 12. Random fixed <b id="s-rel-r">—</b>.</span>
+      </div>
+      <div class="hr"></div>
+      <div>
+        <h2>Dev set, kept triples</h2>
+        <div class="mini" id="rail-nums"></div>
+      </div>
+    </aside>
   </div>
-</header>
 
-<div class="wrap">
+  <div class="control">
+    <div class="control-top">
+      <div class="arms" role="group" aria-label="Retry arm">
+        <button type="button" data-arm="targeted" aria-pressed="true">Targeted</button>
+        <button type="button" data-arm="random" aria-pressed="false">Random</button>
+      </div>
+      <div class="timeline" id="timeline"></div>
+      <button class="play" id="play" type="button">Play repair</button>
+    </div>
+    <div class="verdict" id="verdict"></div>
+  </div>
+</div>
 
-  <section aria-labelledby="h-gate">
-    <div class="sec-head">
-      <h2 id="h-gate">Mid-semester gate (M4)</h2>
-      <span class="note">Status as recorded by the runs below, not by claim.</span>
-    </div>
-    <div class="gates">
-      <div class="gate">
-        <span class="k">Gate 1</span>
-        <span class="claim">The full loop runs end to end on dev, with no stand-in components.</span>
-        <span class="verdict v-met">Met</span>
-      </div>
-      <div class="gate">
-        <span class="k">Gate 2</span>
-        <span class="claim">Targeted retry beats untargeted resampling on dev.</span>
-        <span class="verdict v-open">Open — control arm still running</span>
-      </div>
-      <div class="gate">
-        <span class="k">This week</span>
-        <span class="claim">Tuning the detector removed the recall loss: targeted retry moved from below the no-checks baseline to level with it.</span>
-        <span class="verdict v-met">Reproduced</span>
-      </div>
-    </div>
-  </section>
-
-  <section aria-labelledby="h-res">
-    <div class="sec-head">
-      <h2 id="h-res">Results</h2>
-      <span class="note" id="res-note">—</span>
-    </div>
-    <p class="lede">Each system is scored on the triples it actually keeps. <strong>Exact</strong> requires both entities to match a gold pair; <strong>+relation</strong> also requires the relation name to be right, which is where targeting should show up. Brackets are 95&nbsp;% bootstrap intervals over passages.</p>
-    <div class="scroll"><table>
-      <thead><tr>
-        <th>System</th><th>Prompt</th><th>Detector</th><th>Kept</th>
-        <th>Exact P</th><th>Exact R</th><th>Exact F1</th><th>+rel F1</th>
-      </tr></thead>
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-in">
+    <h3>Results on dev</h3>
+    <p class="sub" id="sheet-sub">—</p>
+    <table>
+      <thead><tr><th>System</th><th>Prompt</th><th>Detector</th><th>Kept</th><th>Exact P</th><th>Exact R</th><th>Exact F1</th><th>+rel F1</th></tr></thead>
       <tbody id="tbody"></tbody>
-    </table></div>
+    </table>
     <div id="excluded"></div>
-  </section>
-
-  <section aria-labelledby="h-chain">
-    <div class="sec-head">
-      <h2 id="h-chain">What the two arms actually do</h2>
-      <span class="note" id="chain-note">—</span>
-    </div>
-    <p class="lede">Both arms see the same rejected triple and get the same retry budget. The only difference is whether the model is told <em>why</em> it failed. Pick a case to step through both.</p>
-    <div class="viewer">
-      <div class="caselist">
-        <div class="filters" id="filters" role="group" aria-label="Filter cases"></div>
-        <div class="cases" id="cases"></div>
-      </div>
-      <div class="arms" id="arms"></div>
-    </div>
-  </section>
-
-  <section aria-labelledby="h-reason">
-    <div class="sec-head">
-      <h2 id="h-reason">Repairs by rejection reason</h2>
-      <span class="note">How many of each kind of failure the arm recovered.</span>
-    </div>
     <div class="bars" id="bars"></div>
-  </section>
-
-  <footer class="foot">
-    <p id="foot-lede">Generated from the run directories in <code>runs/</code>. The CLI is authoritative (FR-10.4): this page renders what <code>verikg eval</code> wrote and computes no metric of its own. Rebuild with <code>python scripts/make_demo_page.py</code>.</p>
-    <dl id="prov"></dl>
-  </footer>
+    <div class="note" id="prov"></div>
+  </div>
 </div>
 
 <script>
 const DATA = /*__VERIKG_DATA__*/;
-
 const $ = (id) => document.getElementById(id);
-const pct = (v) => v == null ? "—" : (v * 100).toFixed(1) + "%";
-const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+const pct = (v) => (v == null ? "—" : (v * 100).toFixed(1) + "%");
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-/* ---- theme ----------------------------------------------------------- */
-try { const t = localStorage.getItem("verikg-theme"); if (t) document.documentElement.setAttribute("data-theme", t); } catch (e) {}
-$("theme").addEventListener("click", () => {
-  const cur = document.documentElement.getAttribute("data-theme");
-  const dark = cur ? cur === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  const next = dark ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  try { localStorage.setItem("verikg-theme", next); } catch (e) {}
+const TYPE_COLOR = {
+  Gene: "#7dd3fc", Protein: "#a5b4fc", Disease: "#f9a8d4", Drug: "#fcd34d",
+  Chemical: "#86efac", Variant: "#c4b5fd", Procedure: "#fdba74", Anatomy: "#67e8f9",
+  CellLine: "#fda4af", Process: "#5eead4", Receptor: "#d8b4fe",
+};
+const typeColor = (t) => TYPE_COLOR[t] || "#94a3b8";
+
+const pairs = DATA.pairs || [];
+let sceneIdx = 0, arm = "targeted", step = 0, timer = null;
+
+/* ══ graph model ═══════════════════════════════════════════════════════════
+   Positions persist across steps so a repair reads as one edge changing inside
+   a stable graph, not as the whole picture jumping. */
+let nodes = new Map(), edges = [], settle = 0;
+
+function scene() { return pairs[sceneIdx]; }
+function armData() { return scene()[arm]; }
+function steps() { return armData().steps || []; }
+
+function buildGraph() {
+  const sc = scene();
+  const keep = new Map();
+  sc.graph.nodes.forEach((n) => keep.set(n.id, n));
+
+  const cur = steps()[Math.min(step, steps().length - 1)];
+  const norm = (s) => String(s).toLowerCase().replace(/\s+/g, " ").trim();
+
+  // The attempt may introduce entities the first try never mentioned — random
+  // resampling does this constantly, which is itself worth seeing.
+  if (cur) {
+    [[cur.s, cur.st], [cur.o, cur.ot]].forEach(([label, type]) => {
+      const id = norm(label);
+      if (!keep.has(id)) keep.set(id, { id, label, type, fresh: true });
+    });
+  }
+
+  edges = sc.graph.edges.filter((e) => !e.focus).map((e) => ({
+    s: e.s, o: e.o, pred: e.pred, state: e.ok ? "ok" : "no",
+  }));
+  if (cur) {
+    edges.push({
+      s: norm(cur.s), o: norm(cur.o), pred: cur.pred,
+      state: cur.ok ? "ok" : step === 0 ? "no" : "fx", focus: true,
+    });
+  }
+
+  const next = new Map();
+  keep.forEach((n, id) => {
+    const old = nodes.get(id);
+    next.set(id, old ? Object.assign(old, { label: n.label, type: n.type }) : {
+      id, label: n.label, type: n.type,
+      x: (Math.random() - 0.5) * 240, y: (Math.random() - 0.5) * 200, vx: 0, vy: 0,
+    });
+  });
+  nodes = next;
+  settle = 1;
+}
+
+/* ══ force layout ══════════════════════════════════════════════════════════
+   Hand-rolled rather than pulled from a CDN: the page has to open with the wifi
+   off, and seven nodes do not need a library. */
+function tick(w, h) {
+  const list = [...nodes.values()];
+  const K = Math.min(w, h) * 0.34;
+  list.forEach((a) => {
+    let fx = -a.x * 0.012, fy = -a.y * 0.012;      // gravity toward centre
+    list.forEach((b) => {
+      if (a === b) return;
+      let dx = a.x - b.x, dy = a.y - b.y;
+      let d2 = dx * dx + dy * dy || 1;
+      const rep = (K * K * 9) / d2;                 // Coulomb repulsion
+      fx += dx * rep * 0.0016; fy += dy * rep * 0.0016;
+    });
+    a.fx = fx; a.fy = fy;
+  });
+  edges.forEach((e) => {
+    const a = nodes.get(e.s), b = nodes.get(e.o);
+    if (!a || !b || a === b) return;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const f = (d - K) * 0.02;                       // Hooke spring
+    a.fx += (dx / d) * f; a.fy += (dy / d) * f;
+    b.fx -= (dx / d) * f; b.fy -= (dy / d) * f;
+  });
+  // Keep every pill fully inside the canvas. Without this the spring flings the
+  // outermost entity past the top edge and its label renders half-cut — which on a
+  // projector reads as a broken page, not a wide graph.
+  const mx = Math.max(60, W / 2 - 165), my = Math.max(40, H / 2 - 42);
+  let move = 0;
+  list.forEach((n) => {
+    if (n.drag) return;
+    n.vx = (n.vx + n.fx) * 0.82; n.vy = (n.vy + n.fy) * 0.82;
+    n.x += n.vx; n.y += n.vy;
+    if (n.x < -mx || n.x > mx) { n.x = Math.max(-mx, Math.min(mx, n.x)); n.vx *= -0.35; }
+    if (n.y < -my || n.y > my) { n.y = Math.max(-my, Math.min(my, n.y)); n.vy *= -0.35; }
+    move += Math.abs(n.vx) + Math.abs(n.vy);
+  });
+  return move;
+}
+
+/* ══ render ════════════════════════════════════════════════════════════════ */
+const cv = $("cv"), ctx = cv.getContext("2d");
+let W = 0, H = 0;
+
+function resize() {
+  const r = cv.parentElement.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = r.width; H = r.height;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  settle = 1;
+}
+addEventListener("resize", resize);
+
+function nodeBox(n) {
+  ctx.font = "600 20px " + getComputedStyle(document.body).fontFamily;
+  const w = Math.min(ctx.measureText(n.label).width, 250) + 30;
+  return { w, h: 46 };
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2;
+  const P = (n) => ({ x: cx + n.x, y: cy + n.y });
+  const COL = { ok: "#2dd4bf", no: "#ff5d6c", fx: "#ffb340" };
+
+  edges.forEach((e) => {
+    const a = nodes.get(e.s), b = nodes.get(e.o);
+    if (!a || !b) return;
+    const p = P(a), q = P(b);
+    const col = COL[e.state] || "#64778a";
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = e.focus ? 4.5 : 2.2;
+    ctx.globalAlpha = e.focus ? 1 : 0.5;
+    if (e.state === "no" || e.state === "fx") ctx.setLineDash(e.focus ? [11, 7] : [6, 5]);
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // arrow head, pulled back to the node edge so it never sits under a pill
+    const ang = Math.atan2(q.y - p.y, q.x - p.x);
+    const bb = nodeBox(b);
+    const back = Math.max(bb.w / 2, bb.h / 2) + 6;
+    const ax = q.x - Math.cos(ang) * back, ay = q.y - Math.sin(ang) * back;
+    ctx.globalAlpha = e.focus ? 1 : 0.6;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(ax - Math.cos(ang - 0.42) * 15, ay - Math.sin(ang - 0.42) * 15);
+    ctx.lineTo(ax - Math.cos(ang + 0.42) * 15, ay - Math.sin(ang + 0.42) * 15);
+    ctx.closePath(); ctx.fill();
+
+    // predicate label on a chip, so it stays readable over a crossing edge
+    const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+    ctx.globalAlpha = 1;
+    ctx.font = (e.focus ? "600 " : "500 ") + (e.focus ? 18 : 16) + "px " + monoFam;
+    const tw = ctx.measureText(e.pred).width;
+    ctx.fillStyle = "#080c10";
+    roundRect(mx - tw / 2 - 9, my - 15, tw + 18, 30, 7); ctx.fill();
+    if (e.focus) { ctx.strokeStyle = col; ctx.lineWidth = 2; roundRect(mx - tw / 2 - 9, my - 15, tw + 18, 30, 7); ctx.stroke(); }
+    ctx.fillStyle = e.focus ? col : "#93a5b3";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(e.pred, mx, my + 1);
+    ctx.restore();
+  });
+
+  nodes.forEach((n) => {
+    const p = P(n), box = nodeBox(n), col = typeColor(n.type);
+    ctx.save();
+    ctx.fillStyle = "#10161c";
+    ctx.strokeStyle = col; ctx.lineWidth = 2;
+    roundRect(p.x - box.w / 2, p.y - box.h / 2, box.w, box.h, 11);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col;
+    roundRect(p.x - box.w / 2, p.y - box.h / 2, 5, box.h, 2); ctx.fill();
+    ctx.fillStyle = "#eaf0f4";
+    ctx.font = "600 20px " + getComputedStyle(document.body).fontFamily;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(clip(n.label, 250), p.x + 3, p.y + 1);
+    ctx.restore();
+  });
+}
+let monoFam = '"IBM Plex Mono",Consolas,monospace';
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function clip(s, max) {
+  if (ctx.measureText(s).width <= max) return s;
+  let t = s;
+  while (t.length > 4 && ctx.measureText(t + "…").width > max) t = t.slice(0, -1);
+  return t + "…";
+}
+
+function frame() {
+  if (settle > 0) {
+    for (let i = 0; i < 3; i++) { if (tick(W, H) < 0.4) { settle = 0; break; } }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+/* ══ dragging — proves to the room that it is live, not a screenshot ═══════ */
+let dragging = null;
+cv.addEventListener("pointerdown", (ev) => {
+  const r = cv.getBoundingClientRect();
+  const mx = ev.clientX - r.left - W / 2, my = ev.clientY - r.top - H / 2;
+  nodes.forEach((n) => {
+    const b = nodeBox(n);
+    if (Math.abs(mx - n.x) < b.w / 2 && Math.abs(my - n.y) < b.h / 2) dragging = n;
+  });
+  if (dragging) { dragging.drag = true; cv.setPointerCapture(ev.pointerId); }
+});
+cv.addEventListener("pointermove", (ev) => {
+  if (!dragging) return;
+  const r = cv.getBoundingClientRect();
+  dragging.x = ev.clientX - r.left - W / 2;
+  dragging.y = ev.clientY - r.top - H / 2;
+  settle = 1;
+});
+cv.addEventListener("pointerup", () => { if (dragging) { dragging.drag = false; dragging = null; settle = 1; } });
+
+/* ══ panels ════════════════════════════════════════════════════════════════ */
+function renderChrome() {
+  const sc = scene();
+  $("where").innerHTML = "pmid <b>" + esc(sc.pmid) + "</b> · " + sc.graph.edges.length
+    + " triples · " + sc.graph.nodes.length + " entities";
+
+  const t = sc.triple;
+  $("case-mini").innerHTML =
+    '<div class="row"><span>' + esc(t.s) + " → " + esc(t.o) + '</span></div>'
+    + '<div class="row dim"><span>rejected for</span><span class="n">' + esc(sc.reason || "—") + "</span></div>"
+    + '<div class="row"><span>targeted</span><span class="n ' + (sc.targeted.disposition === "accepted" ? "up" : "") + '">'
+    + esc(sc.targeted.disposition) + " · " + sc.targeted.steps.length + " tries</span></div>"
+    + '<div class="row"><span>random</span><span class="n ' + (sc.random.disposition === "accepted" ? "up" : "") + '">'
+    + esc(sc.random.disposition) + " · " + sc.random.steps.length + " tries</span></div>";
+
+  document.querySelectorAll(".arms button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.arm === arm));
+
+  const st = steps();
+  $("timeline").innerHTML = st.map((s, i) => {
+    const cls = s.ok ? "good" : i < step ? "done" : "";
+    return '<button class="tick ' + cls + '" type="button" data-s="' + i + '" aria-current="' + (i === step) + '">'
+      + '<span class="dot">' + (s.ok ? "✓" : i) + "</span>"
+      + '<span class="cap">' + (i === 0 ? "first try" : "retry " + i) + "</span></button>";
+  }).join("");
+
+  const cur = st[Math.min(step, st.length - 1)];
+  const v = $("verdict");
+  if (!cur) { v.className = "verdict"; v.innerHTML = ""; return; }
+  v.className = "verdict " + (cur.ok ? "ok" : "fail");
+  v.innerHTML = '<span class="code">' + esc(cur.ok ? "ACCEPTED" : cur.reason || "FAILED") + "</span>"
+    + '<span class="msg">' + esc(cur.detail || (cur.ok ? "Both checks pass. The triple enters the graph." : ""))
+    + (step === 0 && !cur.ok
+        ? "<em>Both arms start here. Only the targeted arm is shown this message.</em>"
+        : cur.ok ? "" : "<em>" + (arm === "targeted" ? "Told the reason, the model edits the part that was wrong."
+                                                     : "Told only that it failed, the model resamples the whole triple.") + "</em>")
+    + "</span>";
+}
+
+function go(newStep) {
+  const st = steps();
+  step = Math.max(0, Math.min(newStep, st.length - 1));
+  buildGraph(); renderChrome();
+}
+function setArm(a) { arm = a; step = 0; buildGraph(); renderChrome(); }
+function setScene(i) { sceneIdx = (i + pairs.length) % pairs.length; step = 0; nodes = new Map(); buildGraph(); renderChrome(); }
+
+$("timeline").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-s]"); if (b) { stopPlay(); go(+b.dataset.s); }
+});
+document.querySelectorAll(".arms button").forEach((b) => b.addEventListener("click", () => { stopPlay(); setArm(b.dataset.arm); }));
+
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; $("play").textContent = "Play repair"; } }
+$("play").addEventListener("click", () => {
+  if (timer) return stopPlay();
+  go(0); $("play").textContent = "Stop";
+  timer = setInterval(() => {
+    if (step >= steps().length - 1) stopPlay(); else go(step + 1);
+  }, 1500);
 });
 
-/* ---- header ---------------------------------------------------------- */
-$("tag-gen").textContent = "built " + DATA.generated_at;
-if (DATA.metric) $("res-note").textContent = DATA.metric + " · scored on kept triples";
+addEventListener("keydown", (e) => {
+  if (!$("sheet").hidden && e.key === "Escape") return $("sheet").hidden = true;
+  const k = e.key.toLowerCase();
+  if (e.key === "ArrowRight") { stopPlay(); go(step + 1); }
+  else if (e.key === "ArrowLeft") { stopPlay(); go(step - 1); }
+  else if (k === "t") { stopPlay(); setArm("targeted"); }
+  else if (k === "r") { stopPlay(); setArm("random"); }
+  else if (k === "n") { stopPlay(); setScene(sceneIdx + 1); }
+  else if (k === "p") { stopPlay(); setScene(sceneIdx - 1); }
+});
 
-/* ---- results table --------------------------------------------------- */
+/* ══ results sheet ═════════════════════════════════════════════════════════ */
 const rows = DATA.table.filter((r) => r.comparable);
 const dropped = DATA.table.filter((r) => !r.comparable);
-// Highlight every system within 0.1 points of the top F1, not just the float winner.
-// Two systems printing 16.4% are tied; letting rounding noise crown one of them would
-// be the page quietly making a claim the confidence intervals do not support.
 const f1of = (r) => (r.exact && r.exact.f1 ? r.exact.f1.value : -1);
 const bestF1 = rows.reduce((m, r) => Math.max(m, f1of(r)), -1);
+// Two systems printing 16.4% are tied; letting float noise crown one of them would
+// be the page making a claim the confidence intervals do not support.
 const isTop = (r) => f1of(r) >= 0 && bestF1 - f1of(r) < 0.001;
 
 const cell = (m, k) => {
   if (!m || !m[k]) return "<td>—</td>";
   const v = m[k];
   const ci = v.lo == null ? "" : '<span class="ci">[' + (v.lo * 100).toFixed(1) + ", " + (v.hi * 100).toFixed(1) + "]</span>";
-  return '<td class="num">' + pct(v.value) + ci + "</td>";
+  return "<td>" + pct(v.value) + ci + "</td>";
 };
-
-$("tbody").innerHTML = rows.map((r) => {
-  const det = !r.detect_on ? '<span class="chip off">off</span>'
-    : '<span class="chip">thr ' + r.threshold + (r.threshold === 0 ? " · passes all" : "") + "</span>";
-  return '<tr class="' + (isTop(r) ? "best" : "") + '">'
-    + '<td class="sys">' + esc(r.system) + '<span class="sub">' + esc(r.run_id) + "</span></td>"
-    + '<td><span class="chip">' + r.prompt + "</span></td>"
-    + "<td>" + det + "</td>"
-    + '<td class="num">' + (r.candidates == null ? "—" : r.candidates) + "</td>"
-    + cell(r.exact, "precision") + cell(r.exact, "recall") + cell(r.exact, "f1") + cell(r.exact_rel, "f1")
-    + "</tr>";
-}).join("");
-
-if (dropped.length) {
-  $("excluded").innerHTML = '<div class="callout" style="margin-top:14px">'
-    + '<span class="k">Excluded</span><p>'
-    + dropped.length + " dev run" + (dropped.length > 1 ? "s were" : " was")
-    + " scored on prompt v1 and left out of the table: "
-    + dropped.map((r) => "<code>" + esc(r.run_id) + "</code>").join(", ")
-    + ". v1 scores roughly half of v2, so placing them side by side would show a regression that never happened."
-    + "</p></div>";
-}
-
-/* ---- chain viewer ---------------------------------------------------- */
-const pairs = DATA.pairs || [];
-const LABEL = {
-  targeted_only: "Targeted only",
-  both: "Both arms",
-  neither: "Neither",
-  random_only: "Random only",
-};
-const counts = {};
-pairs.forEach((p) => { counts[p.outcome] = (counts[p.outcome] || 0) + 1; });
-
-let filter = "targeted_only";
-let selected = 0;
+$("tbody").innerHTML = rows.map((r) =>
+  '<tr class="' + (isTop(r) ? "best" : "") + '">'
+  + '<td class="sys">' + esc(r.system) + '<span class="sub2">' + esc(r.run_id) + "</span></td>"
+  + '<td><span class="pill">' + r.prompt + "</span></td>"
+  + "<td>" + (!r.detect_on ? '<span class="pill">off</span>'
+      : '<span class="pill' + (r.threshold === 0 ? " warn" : "") + '">thr ' + r.threshold + (r.threshold === 0 ? " · passes all" : "") + "</span>") + "</td>"
+  + "<td>" + (r.candidates == null ? "—" : r.candidates) + "</td>"
+  + cell(r.exact, "precision") + cell(r.exact, "recall") + cell(r.exact, "f1") + cell(r.exact_rel, "f1")
+  + "</tr>").join("");
 
 if (DATA.pair_context) {
   const c = DATA.pair_context;
-  $("chain-note").textContent = "prompt " + c.prompt + " · detector threshold " + c.threshold + " · " + pairs.length + " triples both arms had to repair";
-  $("tag-split").textContent = "dev · " + c.passages + " passages";
+  $("sheet-sub").textContent = DATA.metric + " · scored on the triples each system keeps · prompt "
+    + c.prompt + ", detector threshold " + c.threshold + ". Brackets are 95% bootstrap intervals over passages.";
+  $("prov").textContent = "targeted " + c.targeted + "   random " + c.random + "   built " + DATA.generated_at;
+}
+if (dropped.length) {
+  $("excluded").innerHTML = '<p class="sub" style="margin-top:16px">Left out: '
+    + dropped.map((r) => esc(r.run_id)).join(", ")
+    + " — scored on prompt v1, which reaches roughly half of v2. Side by side they would show a regression that never happened.</p>";
 }
 
-$("filters").innerHTML = ["targeted_only", "both", "neither", "random_only"]
-  .filter((k) => counts[k])
-  .map((k) => '<button type="button" data-f="' + k + '">' + LABEL[k] + " <b>" + counts[k] + "</b></button>")
-  .join("");
-
-function visible() { return pairs.filter((p) => p.outcome === filter); }
-
-function renderCases() {
-  const list = visible();
-  $("cases").innerHTML = list.map((p, i) => {
-    const t = p.triple;
-    return '<button class="case" type="button" data-i="' + i + '" aria-current="' + (i === selected) + '">'
-      + '<span class="t">' + esc(t.subject) + " — " + esc(t.predicate) + " → " + esc(t.object) + "</span>"
-      + '<span class="m"><i class="dot d-' + p.outcome + '"></i>' + esc(p.reason || "—") + "</span></button>";
-  }).join("") || '<div style="padding:16px;color:var(--ink-3);font-size:13px">No cases in this group.</div>';
-
-  $("filters").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === filter));
-  renderArms(list[selected]);
-}
-
-function renderArm(side, arm, title, sub) {
-  if (!arm) return "";
-  const steps = (arm.attempts || []).map((a) => {
-    const ok = (a.verdicts || []).length > 0 && a.verdicts.every((v) => v.decision === "pass");
-    const vd = (a.verdicts || []).map((v) => {
-      const failed = v.decision !== "pass";
-      return '<div class="vline ' + (failed ? "fail" : "pass") + '">'
-        + '<span class="st">' + esc(v.stage) + "</span>"
-        + '<span class="res">' + esc(v.decision) + "</span>"
-        + (v.reason ? "<span>" + esc(v.reason) + "</span>" : "")
-        + (v.detail ? '<span class="why">' + esc(v.detail) + "</span>" : "")
-        + "</div>";
-    }).join("");
-    return '<div class="step ' + (ok ? "ok" : "") + '">'
-      + '<span class="n">' + a.attempt + "</span>"
-      + '<div class="triple">' + esc(a.subject)
-      + ' <span class="arrow">—[</span><span class="p">' + esc(a.predicate) + '</span><span class="arrow">]→</span> '
-      + esc(a.object) + "</div>"
-      + '<div class="vd">' + vd + "</div>"
-      + (a.span ? '<div class="span"><b>grounded span</b>' + esc(a.span) + "</div>" : "")
-      + "</div>";
-  }).join("");
-
-  const accepted = arm.disposition === "accepted";
-  return '<div class="arm"><header><h3>' + title + '<span class="sub">' + sub + "</span></h3>"
-    + '<span class="outcome o-' + (accepted ? "accepted" : "discarded") + '">'
-    + (accepted ? "accepted" : "discarded") + "</span></header>"
-    + '<div class="steps">' + steps + "</div></div>";
-}
-
-function renderArms(p) {
-  if (!p) { $("arms").innerHTML = ""; return; }
-  $("arms").innerHTML =
-    renderArm("t", p.targeted, "Targeted retry", "told the reason code") +
-    renderArm("r", p.random, "Random retry (control)", "told only that it failed");
-}
-
-$("filters").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-f]");
-  if (!b) return;
-  filter = b.dataset.f; selected = 0; renderCases();
-});
-$("cases").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-i]");
-  if (!b) return;
-  selected = +b.dataset.i; renderCases();
-});
-
-if (!counts[filter]) filter = Object.keys(counts)[0] || "targeted_only";
-renderCases();
-
-/* ---- reason bars ----------------------------------------------------- */
-const reasons = Object.entries(DATA.reasons || {}).sort((a, b) => b[1].total - a[1].total);
 const NICE = {
   RELATION_UNKNOWN: "relation name not in the schema",
   NO_SPAN_SUPPORT: "not supported by its sentence",
   RANGE_VIOLATION: "object type not allowed",
   ENTITY_TYPE_INVALID: "entity type not in the ontology",
 };
-const maxTotal = reasons.reduce((m, [, v]) => Math.max(m, v.total), 1);
+const reasons = Object.entries(DATA.reasons || {}).sort((a, b) => b[1].total - a[1].total);
+const maxT = reasons.reduce((m, [, v]) => Math.max(m, v.total), 1);
 $("bars").innerHTML = reasons.map(([k, v]) => {
-  const w = (n) => Math.max(2, (n / maxTotal) * 100).toFixed(1) + "%";
-  const line = (cls, who, n) => '<div class="b ' + cls + '"><span class="who">' + who + '</span>'
-    + '<span class="fill" style="width:' + w(n) + '"></span>'
-    + '<span class="val">' + n + " of " + v.total + "</span></div>";
-  return '<div class="bar-row"><div class="lab">' + esc(k)
-    + (NICE[k] ? "<span>" + NICE[k] + "</span>" : "") + "</div>"
-    + '<div class="track">' + line("t", "targeted", v.targeted) + line("r", "random", v.random) + "</div></div>";
-}).join("") || '<p style="margin:0;color:var(--ink-3)">No paired chains available.</p>';
+  const w = (n) => Math.max(3, (n / maxT) * 100).toFixed(1) + "%";
+  const line = (cls, who, n) => '<div class="b ' + cls + '"><span class="w">' + who + '</span><i style="width:'
+    + w(n) + '"></i><span class="v">' + n + " of " + v.total + "</span></div>";
+  return '<div class="bar"><div class="lab">' + esc(k) + (NICE[k] ? "<span>" + NICE[k] + "</span>" : "") + "</div>"
+    + '<div class="t">' + line("a", "targeted", v.targeted) + line("b", "random", v.random) + "</div></div>";
+}).join("");
 
-/* ---- provenance ------------------------------------------------------ */
-if (DATA.pair_context) {
-  const c = DATA.pair_context;
-  $("prov").innerHTML =
-    "<dt>targeted</dt><dd>" + esc(c.targeted) + "</dd>" +
-    "<dt>random</dt><dd>" + esc(c.random) + "</dd>" +
-    "<dt>scored</dt><dd>" + DATA.table.map((r) => esc(r.run_id)).join("  ") + "</dd>";
+const rel = (DATA.reasons || {}).RELATION_UNKNOWN;
+if (rel) {
+  $("s-rel").textContent = rel.targeted + " of " + rel.total;
+  $("s-rel-r").textContent = rel.random;
 }
+$("rail-nums").innerHTML = rows.map((r) =>
+  '<div class="row' + (isTop(r) ? "" : " dim") + '"><span>' + esc(r.system)
+  + (r.threshold === 0 ? " · tuned" : "") + '</span><span class="n' + (isTop(r) ? " up" : "") + '">'
+  + pct(f1of(r)) + "</span></div>").join("");
+
+$("open-sheet").addEventListener("click", () => { $("sheet").hidden = false; });
+$("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) $("sheet").hidden = true; });
+
+/* ══ boot ══════════════════════════════════════════════════════════════════ */
+resize();
+setScene(0);
+frame();
+// Canvas caches the face it drew with, so redraw once the webfonts actually land.
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { settle = 1; draw(); });
 </script>
 </body>
 </html>
