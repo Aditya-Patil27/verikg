@@ -14,20 +14,67 @@ Week 24. Fill it at the time, not later.
 | run_2026_09_13_a08451 | 2026-09-13 | `cfg:3700f457ba18` | B0 | smoke | exact | 10.9% | 4.2% | 3.7% | 0 | 56.4k/30.8k tok | extract.v1 baseline; 34% of extracted entities wrap mentions in descriptive phrases |
 | run_2026_09_13_a08451 | 2026-09-13 | `cfg:3700f457ba18` | B0 | smoke | relaxed | 12.4% | 4.8% | 3.7% | 0 | 56.4k/30.8k tok | relaxed matcher (+1.5% P, +0.6% R over exact) |
 | run_2026_09_13_a08451 | 2026-09-13 | `cfg:3700f457ba18` | B0 | smoke | contains | 48.8% | 21.5% | 3.7% | 0 | 56.4k/30.8k tok | lenient upper bound capturing wrapped mentions |
+| run_2026_09_13_a08451 | 2026-09-13 | `cfg:3700f457ba18` | B0 | smoke | exact+rel | 6.2% | 2.4% | 3.7% | 0 | 56.4k/30.8k tok |  |
+| run_2026_09_13_a08451 | 2026-09-13 | `cfg:3700f457ba18` | B0 | smoke | contains+rel | 27.1% | 12.7% | 3.7% | 0 | 56.4k/30.8k tok |  |
 | run_2026_09_16_85bc74 | 2026-09-16 | `cfg:264c58eb5b2d` | retry:random | smoke | — | — | — | — | — | — | A4-random wiring check; stub LLM + stub judges (research_grade: false) |
 | run_2026_09_16_b67535 | 2026-09-16 | `cfg:f03755f36510` | retry:targeted | smoke | — | — | — | — | — | 156.2k/2.0k tok | A4 targeted wiring check; stub LLM + stub judges (research_grade: false) |
 | run_2026_09_17_07ecdc | 2026-09-17 | `cfg:0020e450dbe7` | B0 | smoke | exact | 19.4% | 8.5% | 7.9% | 0 | 10.6k/6.3k tok | extract.v2 baseline; exact match precision almost doubled by prompting for SHORTEST name |
 | run_2026_09_17_07ecdc | 2026-09-17 | `cfg:0020e450dbe7` | B0 | smoke | relaxed | 19.4% | 8.5% | 7.9% | 0 | 10.6k/6.3k tok | relaxed adds nothing over exact under v2; the v1 gap closed when the prompt stopped emitting wrappers |
 | run_2026_09_17_07ecdc | 2026-09-17 | `cfg:0020e450dbe7` | B0 | smoke | contains | 51.6% | 20.9% | 7.9% | 0 | 10.6k/6.3k tok | improved contains bound; extraction is reliably hitting true entities |
+| run_2026_09_17_07ecdc | 2026-09-17 | `cfg:0020e450dbe7` | B0 | smoke | exact+rel | 17.6% | 7.9% | 7.9% | 0 | 10.6k/6.3k tok |  |
+| run_2026_09_17_07ecdc | 2026-09-17 | `cfg:0020e450dbe7` | B0 | smoke | contains+rel | 30.4% | 13.3% | 7.9% | 0 | 10.6k/6.3k tok |  |
 | run_2026_09_17_3de54d | 2026-09-17 | `cfg:f496b7079b88` | retry:targeted | smoke25 | — | — | — | — | — | 18.6k/4.5k tok | NLI zero-shot fallback detector verification run. 13 attempts for NO_SPAN_SUPPORT resulting in 1 recovery. Detector is wired and working. |
 | run_2026_09_17_461fc3 | 2026-09-17 | `cfg:a6433a6be917` | B0 | smoke | — | — | — | — | 0 | — | stub-LLM smoke run, 0 candidates parsed. NOT a result: research_grade reads true only because both judges were disabled. Superseded by run_2026_09_17_07ecdc |
 | run_2026_09_17_567a53 | 2026-09-17 | `cfg:a80717598f37` | B0 | dev | exact | 20.8% | 6.0% | 3.4% | 0 | 31.3k/27.9k tok | **B0 dev headline.** extract.v1 over 100 dev passages; the pre-retry number every retry arm must beat |
 | run_2026_09_17_567a53 | 2026-09-17 | `cfg:a80717598f37` | B0 | dev | relaxed | 20.8% | 6.0% | 3.4% | 0 | 31.3k/27.9k tok | no lift over exact on dev, same as smoke: alias matching is not where the loss is |
 | run_2026_09_17_567a53 | 2026-09-17 | `cfg:a80717598f37` | B0 | dev | contains | 65.7% | 21.9% | 3.4% | 0 | 31.3k/27.9k tok | 65.7% contains vs 20.8% exact — the 45pt gap is entity normalization, not extraction failure |
-| run_2026_09_17_aeccea | 2026-09-17 | `cfg:ac5e34af199b` | retry:targeted | smoke25 | exact | 17.7% | 8.7% | — | — | 24.4k/6.2k tok | **First real retry trajectory.** Groq LLM + stub judges, extract.v2, k=3. 60 candidates at attempt 0, 0 malformed; 20 failed, 25 content retries fired across 6 distinct reason codes, 7 chains recovered -> accepted rose 40 to 47. P/R are NOT research grade: the pass/fail filter is a stub hash, not a judgement |
-| run_2026_09_17_aeccea | 2026-09-17 | `cfg:ac5e34af199b` | retry:targeted | smoke25 | relaxed | 17.7% | 8.7% | — | — | 24.4k/6.2k tok | no lift over exact, consistent with B0 on smoke and dev |
-| run_2026_09_17_aeccea | 2026-09-17 | `cfg:ac5e34af199b` | retry:targeted | smoke25 | contains | 38.7% | 19.7% | — | — | 24.4k/6.2k tok | terminations exercised: accepted 7, no_change 9, declined 2, budget_exhausted 1, duplicate_request 1; oscillation never fired on 25 passages |
+| run_2026_09_17_567a53 | 2026-09-17 | `cfg:a80717598f37` | B0 | dev | exact+rel | 17.1% | 5.0% | 3.4% | 0 | 31.3k/27.9k tok |  |
+| run_2026_09_17_567a53 | 2026-09-17 | `cfg:a80717598f37` | B0 | dev | contains+rel | 41.7% | 13.7% | 3.4% | 0 | 31.3k/27.9k tok |  |
+| run_2026_09_17_aeccea | 2026-09-17 | `cfg:ac5e34af199b` | retry:targeted | smoke25 | exact | 15.2% | 5.5% | — | — | 24.4k/6.2k tok | **First real retry trajectory.** Groq LLM + stub judges, extract.v2, k=3. 60 candidates at attempt 0, 0 malformed; 20 failed, 25 content retries fired across 6 distinct reason codes, 7 chains recovered -> accepted rose 40 to 47. P/R are NOT research grade: the pass/fail filter is a stub hash, not a judgement |
+| run_2026_09_17_aeccea | 2026-09-17 | `cfg:ac5e34af199b` | retry:targeted | smoke25 | relaxed | 15.2% | 5.5% | — | — | 24.4k/6.2k tok | no lift over exact, consistent with B0 on smoke and dev |
+| run_2026_09_17_aeccea | 2026-09-17 | `cfg:ac5e34af199b` | retry:targeted | smoke25 | contains | 39.1% | 15.7% | — | — | 24.4k/6.2k tok | terminations exercised: accepted 7, no_change 9, declined 2, budget_exhausted 1, duplicate_request 1; oscillation never fired on 25 passages |
+| run_2026_09_17_aeccea | 2026-09-17 | `cfg:ac5e34af199b` | retry:targeted | smoke25 | exact+rel | 10.6% | 3.9% | — | — | 24.4k/6.2k tok |  |
+| run_2026_09_17_aeccea | 2026-09-17 | `cfg:ac5e34af199b` | retry:targeted | smoke25 | contains+rel | 19.1% | 7.9% | — | — | 24.4k/6.2k tok |  |
 | run_2026_09_17_cadb0a | 2026-09-17 | `cfg:f03755f36510` | retry:targeted | smoke | — | — | — | — | — | — | stub-LLM A4 wiring check. All 50 passages malformed at attempt 0, so all 150 retries are MALFORMED format repairs, 0 content retries, 0 recoveries. NOT a demo of targeted retry |
+| run_2026_09_21_1856e7 | 2026-09-21 | `cfg:3ff35fea6573` | B0 | smoke25 | — | — | — | 6.2% | 0 | — |  |
+| run_2026_09_21_1a110f | 2026-09-21 | `cfg:6724b1089698` | retry:targeted | smoke25 | — | — | — | — | — | 6.4k/1.2k tok |  |
+| run_2026_09_21_39980c | 2026-09-21 | `cfg:49bc3b7db10b` | retry:targeted | smoke | — | — | — | — | — | — |  |
+| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | exact | 38.1% | 10.4% | — | — | 8.4k/1.6k tok |  |
+| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | relaxed | 38.1% | 10.4% | — | — | 8.4k/1.6k tok |  |
+| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | contains | 63.8% | 19.0% | — | — | 8.4k/1.6k tok |  |
+| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | exact+rel | 29.9% | 8.1% | — | — | 8.4k/1.6k tok |  |
+| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | contains+rel | 43.4% | 12.7% | — | — | 8.4k/1.6k tok |  |
+| run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | exact | 38.1% | 9.0% | — | — | 215.4k/157.9k tok |  |
+| run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | relaxed | 38.1% | 9.0% | — | — | 215.4k/157.9k tok |  |
+| run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | contains | 65.9% | 17.3% | — | — | 215.4k/157.9k tok |  |
+| run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | exact+rel | 32.2% | 7.7% | — | — | 215.4k/157.9k tok |  |
+| run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | contains+rel | 46.5% | 11.9% | — | — | 215.4k/157.9k tok |  |
+| run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | exact | 37.7% | 8.5% | — | — | 170.1k/41.4k tok |  |
+| run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | relaxed | 37.7% | 8.5% | — | — | 170.1k/41.4k tok |  |
+| run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | contains | 65.4% | 16.9% | — | — | 170.1k/41.4k tok |  |
+| run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | exact+rel | 31.5% | 7.1% | — | — | 170.1k/41.4k tok |  |
+| run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | contains+rel | 45.8% | 11.4% | — | — | 170.1k/41.4k tok |  |
+| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | exact | 37.6% | 10.5% | 5.9% | 0 | 134.7k/69.5k tok |  |
+| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | relaxed | 37.6% | 10.5% | 5.9% | 0 | 134.7k/69.5k tok |  |
+| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | contains | 63.4% | 19.3% | 5.9% | 0 | 134.7k/69.5k tok |  |
+| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | exact+rel | 28.3% | 7.8% | 5.9% | 0 | 134.7k/69.5k tok |  |
+| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | contains+rel | 40.6% | 11.9% | 5.9% | 0 | 134.7k/69.5k tok |  |
+| run_2026_09_21_fc0583 | 2026-09-21 | `cfg:f1270b529ce8` | retry:targeted | smoke25 | — | — | — | — | — | 32.9k/8.1k tok |  |
+| run_2026_09_22_4037af | 2026-09-22 | `cfg:11d528222644` | retry:random | dev | exact | 21.7% | 5.6% | — | — | 47.4k/53.3k tok |  |
+| run_2026_09_22_4037af | 2026-09-22 | `cfg:11d528222644` | retry:random | dev | relaxed | 21.8% | 5.6% | — | — | 47.4k/53.3k tok |  |
+| run_2026_09_22_4037af | 2026-09-22 | `cfg:11d528222644` | retry:random | dev | contains | 68.5% | 20.5% | — | — | 47.4k/53.3k tok |  |
+| run_2026_09_22_4037af | 2026-09-22 | `cfg:11d528222644` | retry:random | dev | exact+rel | 19.3% | 4.9% | — | — | 47.4k/53.3k tok |  |
+| run_2026_09_22_4037af | 2026-09-22 | `cfg:11d528222644` | retry:random | dev | contains+rel | 48.3% | 13.8% | — | — | 47.4k/53.3k tok |  |
+| run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | exact | 39.4% | 10.2% | — | — | 59.2k/17.0k tok |  |
+| run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | relaxed | 39.4% | 10.2% | — | — | 59.2k/17.0k tok |  |
+| run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | contains | 65.1% | 18.3% | — | — | 59.2k/17.0k tok |  |
+| run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | exact+rel | 30.7% | 7.9% | — | — | 59.2k/17.0k tok |  |
+| run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | contains+rel | 43.9% | 12.0% | — | — | 59.2k/17.0k tok |  |
+| run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | exact | 38.1% | 10.4% | — | — | 1.5k/1.4k tok |  |
+| run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | relaxed | 38.1% | 10.4% | — | — | 1.5k/1.4k tok |  |
+| run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | contains | 65.1% | 19.3% | — | — | 1.5k/1.4k tok |  |
+| run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | exact+rel | 29.6% | 8.0% | — | — | 1.5k/1.4k tok |  |
+| run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | contains+rel | 44.1% | 12.7% | — | — | 1.5k/1.4k tok |  |
 
 <!-- END GENERATED -->
 
