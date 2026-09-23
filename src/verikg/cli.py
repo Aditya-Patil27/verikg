@@ -33,5 +33,23 @@ def validate(
     raise NotImplementedError(f"Not implemented. Would validate {path} against {table}.")
 
 
+@app.command()
+def ui(
+    host: str = typer.Option("127.0.0.1", "--host", help="Host interface to bind to."),
+    port: int = typer.Option(8000, "--port", help="Port to serve the UI on."),
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="Open browser on launch."),
+) -> None:
+    """Launch the VeriKG platform dashboard, review queue, and graph browser."""
+    import threading
+    import webbrowser
+    import uvicorn
+
+    if open_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(f"http://{host}:{port}")).start()
+
+    typer.echo(f"Starting VeriKG platform on http://{host}:{port} ...")
+    uvicorn.run("verikg.api.main:app", host=host, port=port, reload=False)
+
+
 if __name__ == "__main__":
     app()

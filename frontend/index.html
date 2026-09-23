@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VeriKG Platform & Review Workbench</title>
+  <meta name="description" content="Verification-in-the-loop LLM agents for hallucination-resistant knowledge graph construction">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <!-- Global Application Header -->
+  <header class="app-header">
+    <div class="logo-area">
+      <div class="logo-badge">VKG</div>
+      <div class="logo-text">
+        <h1>VeriKG Platform</h1>
+        <div class="logo-subtitle">Verification-in-the-Loop KG Construction</div>
+      </div>
+    </div>
+
+    <!-- Navigation Pills -->
+    <nav class="nav-tabs">
+      <button class="nav-tab active" data-tab="review">
+        <span>📝</span> Human Review Queue (FR-9)
+      </button>
+      <button class="nav-tab" data-tab="graph">
+        <span>🌐</span> Knowledge Graph Browser (FR-10.2)
+      </button>
+      <button class="nav-tab" data-tab="verify">
+        <span>⚡</span> Constraint Verifier (FR-5)
+      </button>
+      <button class="nav-tab" data-tab="tables">
+        <span>📊</span> Data Tables & Status
+      </button>
+    </nav>
+
+    <!-- Header Status Indicator -->
+    <div class="header-status">
+      <div class="status-pill">
+        <span class="status-dot"></span>
+        <span id="backendStatus">FastAPI Connected</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspaces Container -->
+  <main class="main-content">
+    
+    <!-- TAB 1: Human Review Queue (FR-9) -->
+    <section id="tab-review" class="tab-pane active">
+      <div class="review-layout">
+        <!-- Left Sidebar: Queue Items -->
+        <aside class="queue-sidebar">
+          <div class="sidebar-header">
+            <h2><span>📋</span> Candidates Queue</h2>
+            <span class="queue-counter" id="queueCount">0 Items</span>
+          </div>
+          <div class="queue-list" id="queueList">
+            <!-- Dynamically populated queue cards -->
+          </div>
+        </aside>
+
+        <!-- Right: Detail Review Workspace -->
+        <div class="review-workspace" id="reviewDetailArea">
+          <!-- Workspace Header -->
+          <div class="workspace-header">
+            <div class="meta-tags">
+              <span class="tag-doc" id="docIdBadge">doc:pubmed:...</span>
+              <span class="badge badge-pending" id="attemptBadge">Attempt 0</span>
+              <span class="badge badge-retry" id="retryBadge" style="display:none;">Retried</span>
+            </div>
+            
+            <!-- Stopwatch Widget (FR-9.3) -->
+            <div class="stopwatch-widget">
+              <span class="timer-label">Review Timer:</span>
+              <span class="timer-display" id="stopwatchDisplay">00:00</span>
+              <button class="tool-btn" id="btnPauseTimer" title="Pause / Resume timer">⏸️</button>
+              <button class="tool-btn" id="btnResetTimer" title="Reset timer">🔄</button>
+            </div>
+          </div>
+
+          <!-- Passage Context Card -->
+          <div class="passage-card">
+            <div class="card-title">
+              <span>Source Passage & Cited Span (ADR-002)</span>
+              <span id="spanMatchScoreBadge" style="font-size: 0.72rem; color: var(--color-cyan);">Match: 1.0</span>
+            </div>
+            <div class="passage-text" id="passageTextContainer">
+              Select a candidate from the queue to inspect context.
+            </div>
+          </div>
+
+          <!-- Triple Details Card -->
+          <div class="triple-display-card">
+            <div class="card-title">Extracted Candidate Triple</div>
+            <div class="triple-flow">
+              <div class="term-block">
+                <div class="term-surface" id="subjectSurface">—</div>
+                <div class="term-type" id="subjectType">Entity</div>
+                <div class="term-uri" id="subjectUri">UMLS:—</div>
+              </div>
+
+              <div class="predicate-block">
+                <span class="predicate-arrow">➔</span>
+                <span class="predicate-label" id="predicateSurface">—</span>
+              </div>
+
+              <div class="term-block">
+                <div class="term-surface" id="objectSurface">—</div>
+                <div class="term-type" id="objectType">Entity</div>
+                <div class="term-uri" id="objectUri">UMLS:—</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Retry Trajectory Card (FR-9.1) -->
+          <div class="trajectory-card">
+            <div class="card-title">
+              <span>Retry Trajectory & Verification History (FR-9.1)</span>
+              <span style="font-size: 0.72rem; color: var(--text-muted);">Actionable feedback loop</span>
+            </div>
+            <div class="trajectory-steps" id="trajectoryContainer">
+              <!-- Dynamically populated retry attempts -->
+            </div>
+          </div>
+
+          <!-- Two-Axis Adjudication Form (Master Guide §3.4) -->
+          <div class="adjudication-card">
+            <div class="card-title" style="color: #fff;">
+              <span>Double-Annotation Adjudication (FR-9.2)</span>
+              <span style="font-size: 0.72rem; color: var(--accent-primary);">Gold Set Construction</span>
+            </div>
+
+            <div class="form-grid">
+              <!-- Axis 1: Grounded -->
+              <div class="form-group">
+                <label>1. Grounded Axis (Text-side)</label>
+                <div class="form-help">Is the triple entailed by the cited span?</div>
+                <div class="radio-group" id="groupGrounded">
+                  <div class="radio-btn" data-value="yes">Yes</div>
+                  <div class="radio-btn" data-value="partial">Partial</div>
+                  <div class="radio-btn" data-value="no">No</div>
+                </div>
+              </div>
+
+              <!-- Axis 2: Correct -->
+              <div class="form-group">
+                <label>2. Correct Axis (KG-side)</label>
+                <div class="form-help">Is the triple true per ground-truth knowledge?</div>
+                <div class="radio-group" id="groupCorrect">
+                  <div class="radio-btn" data-value="yes">Yes</div>
+                  <div class="radio-btn" data-value="unknown">Unknown</div>
+                  <div class="radio-btn" data-value="no">No</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Adjudication Footer -->
+            <div class="form-footer">
+              <div class="reviewer-input-wrap">
+                <label style="font-size: 0.8rem; color: var(--text-secondary);">Reviewer:</label>
+                <input type="text" id="reviewerIdInput" class="input-dark" value="Sanket Kolhe">
+                <input type="text" id="reviewNotesInput" class="input-dark" placeholder="Optional notes / rationale" style="width: 220px;">
+              </div>
+
+              <button class="btn-primary" id="btnSubmitAdjudication">
+                <span>💾</span> Commit Adjudication (gold.jsonl)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Knowledge Graph Browser (FR-10.2) -->
+    <section id="tab-graph" class="tab-pane">
+      <div class="graph-container">
+        <!-- Interactive Canvas -->
+        <div class="graph-canvas-wrap">
+          <div class="canvas-toolbar">
+            <button class="tool-btn" id="btnZoomIn" title="Zoom in">➕</button>
+            <button class="tool-btn" id="btnZoomOut" title="Zoom out">➖</button>
+            <button class="tool-btn" id="btnResetGraph" title="Reset view">🎯 Reset</button>
+            <button class="tool-btn" id="btnTogglePhysics">⏸️ Pause Force</button>
+          </div>
+
+          <canvas id="graphCanvas"></canvas>
+
+          <div class="graph-legend">
+            <div class="legend-item"><span class="legend-color" style="background: var(--color-cyan);"></span> Drug / Substance</div>
+            <div class="legend-item"><span class="legend-color" style="background: #f43f5e;"></span> Disease / Syndrome</div>
+            <div class="legend-item"><span class="legend-color" style="background: var(--color-purple);"></span> Sign / Symptom</div>
+            <div class="legend-item"><span class="legend-color" style="background: var(--color-warning);"></span> Gene / Protein</div>
+          </div>
+        </div>
+
+        <!-- Provenance-on-Click Drawer (FR-10.2) -->
+        <aside class="provenance-drawer" id="provenanceDrawer">
+          <div class="drawer-header">
+            <h3>Provenance Inspector</h3>
+            <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.2rem;">Click an edge or node to view source chain</div>
+          </div>
+
+          <div id="provenanceContent">
+            <div style="text-align: center; color: var(--text-muted); margin-top: 4rem;">
+              <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🔍</div>
+              <div>Select any edge in the graph to inspect exact source document, span offsets, and confidence.</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 3: Constraint Verifier Playground (FR-5) -->
+    <section id="tab-verify" class="tab-pane">
+      <div class="verifier-layout">
+        <!-- Left: Tester Form -->
+        <div class="card-panel">
+          <div class="card-title">Live Schema Constraint Tester (FR-5)</div>
+          <div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 1rem;">
+            Test candidate triples live against the UMLS Semantic Network rules engine (<code style="color:var(--color-cyan)">configs/constraints/umls.v1.yaml</code>).
+          </div>
+
+          <div style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">
+            Quick Presets:
+          </div>
+          <div class="preset-pills">
+            <button class="preset-btn" data-preset="valid_treats">✅ Metformin treats Diabetes</button>
+            <button class="preset-btn" data-preset="invalid_domain">❌ Diabetes treats Metformin (Domain Violation)</button>
+            <button class="preset-btn" data-preset="valid_causes">✅ Aspirin causes GI Bleeding</button>
+            <button class="preset-btn" data-preset="invalid_range">❌ Lisinopril treats Gene (Range Violation)</button>
+          </div>
+
+          <div style="margin-top: 1.5rem;">
+            <!-- Subject -->
+            <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.3rem; display: block;">Subject Term & Semantic Type</label>
+            <div class="input-row">
+              <input type="text" id="verifySubj" class="input-dark" placeholder="e.g. Aspirin">
+              <select id="verifySubjType" class="input-dark">
+                <option value="Drug">Drug</option>
+                <option value="Disease">Disease</option>
+                <option value="Symptom">Symptom</option>
+                <option value="Gene">Gene</option>
+              </select>
+            </div>
+
+            <!-- Predicate -->
+            <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.3rem; display: block;">Predicate / Relation</label>
+            <div style="margin-bottom: 0.75rem;">
+              <select id="verifyPred" class="input-dark" style="width: 100%;">
+                <option value="treats">treats</option>
+                <option value="prevents">prevents</option>
+                <option value="causes">causes</option>
+                <option value="inhibits">inhibits</option>
+                <option value="has_ingredient">has_ingredient</option>
+              </select>
+            </div>
+
+            <!-- Object -->
+            <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.3rem; display: block;">Object Term & Semantic Type</label>
+            <div class="input-row">
+              <input type="text" id="verifyObj" class="input-dark" placeholder="e.g. Headache">
+              <select id="verifyObjType" class="input-dark">
+                <option value="Disease">Disease</option>
+                <option value="Drug">Drug</option>
+                <option value="Symptom">Symptom</option>
+                <option value="Gene">Gene</option>
+              </select>
+            </div>
+
+            <button class="btn-primary" id="btnRunVerify" style="width: 100%; justify-content: center; margin-top: 0.75rem;">
+              <span>⚡</span> Run Schema Verification
+            </button>
+          </div>
+
+          <!-- Dynamic Result Box -->
+          <div class="verdict-box" id="verdictBox">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+              <span style="font-size: 0.9rem; font-weight: 700;" id="verdictDecisionText">VERDICT</span>
+              <span class="badge" id="verdictReasonBadge" style="display: none;">REASON_CODE</span>
+            </div>
+            <div style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5;" id="verdictDetailText">
+              Constraint details
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Active Rules Reference -->
+        <div class="card-panel" style="overflow-y: auto; max-height: calc(100vh - 120px);">
+          <div class="card-title">Active Constraint Shapes (UMLS v1)</div>
+          <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 1rem;">
+            Loaded from <code style="color:var(--color-cyan)">configs/constraints/umls.v1.yaml</code> (FR-5.5)
+          </div>
+          <div id="rulesListContainer" style="display: flex; flex-direction: column; gap: 0.6rem;">
+            <!-- Dynamically populated from /api/verify/rules -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Data Tables & Status -->
+    <section id="tab-tables" class="tab-pane">
+      <div style="margin-bottom: 1.5rem;">
+        <h2 style="font-size: 1.25rem; font-weight: 700; color: #fff;">Canonical Data Contract Tables</h2>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.3rem;">
+          Six append-only JSONL tables per Master Guide §3.5. Source of truth: <code style="color: var(--color-cyan);">schemas.py</code>.
+        </p>
+      </div>
+
+      <div class="tables-grid" id="tablesGrid">
+        <!-- Dynamically populated table cards -->
+      </div>
+    </section>
+
+  </main>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
