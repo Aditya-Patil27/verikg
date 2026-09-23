@@ -23,7 +23,13 @@ llm:
   cache: true
 
 extract:
-  prompt: prompts/extract.v1.md
+  # v2 asks for the shortest entity name and nearly doubles exact match on dev
+  # (38.0% vs 20.8% precision, 2026-09-21). It was the default in every result we
+  # report, but only via an `extract.prompt=` override on the command line — and on
+  # 2026-09-22 two dev runs were launched without it and scored 21.9%, which reads as
+  # a system regression rather than a forgotten flag. The good prompt is the default
+  # now; pass `extract.prompt=prompts/extract.v1.md` to reproduce the old baseline.
+  prompt: prompts/extract.v2.md
   span_match_floor: 0.9   # ADR-002 fuzzy re-anchoring floor — starting value, tune on dev only
 
 detect:
