@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -74,12 +75,27 @@ def new_run_id(cfg_hash: str, *, now: datetime) -> str:
     return _RUN_ID.validate_python(f"run_{now:%Y_%m_%d}_{suffix}")
 
 
+#: Attempts at the final rename, and the base of its linear backoff. On Windows a
+#: virus scanner or search indexer can hold a just-written temp file open for a few
+#: hundred milliseconds, and ``os.replace`` then fails with WinError 5. That killed
+#: run_2026_09_23_3ba913 after all 100 passages had been judged: every table was on
+#: disk and the run was still lost, because the last syscall had no second chance.
+_REPLACE_ATTEMPTS = 5
+_REPLACE_BACKOFF_S = 0.2
+
+
 def _write_json_atomic(path: Path, payload: Mapping[str, object]) -> None:
-    """Write JSON via a temp file plus ``os.replace``.
+    """Write JSON via a temp file plus ``os.replace``, retrying a transient lock.
 
     A reader that catches a half-written ``results.json`` reads *plausible wrong
     numbers*, which is the failure mode this repo exists to avoid. ``os.replace``
     is atomic within a directory on both POSIX and Windows.
+
+    Only ``PermissionError`` is retried — that is the lock. Any other ``OSError``
+    is a real bug (a bad path, a directory where a file belongs) and must surface
+    immediately rather than be slept on. If every attempt fails the temp file is
+    deliberately left behind: it holds the finished payload, so a run can still be
+    recovered by hand instead of being re-spent.
     """
     tmp = path.with_name(path.name + ".tmp")
     blob = orjson.dumps(payload, option=orjson.OPT_INDENT_2)
@@ -87,7 +103,14 @@ def _write_json_atomic(path: Path, payload: Mapping[str, object]) -> None:
         fh.write(blob)
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    for attempt in range(1, _REPLACE_ATTEMPTS + 1):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_ATTEMPTS:
+                raise
+            time.sleep(_REPLACE_BACKOFF_S * attempt)
 
 
 class RunDir:

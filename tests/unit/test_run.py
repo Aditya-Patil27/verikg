@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from verikg.common import run as run_module
 from verikg.common.run import COST_KEY, RunDir, config_hash, new_run_id
 from verikg.common.schemas import Passage
 
@@ -194,3 +195,85 @@ def test_write_results_leaves_no_temp_file_behind(tmp_path: Path) -> None:
     run = RunDir.create(BASE_CFG, runs_root=tmp_path, now=NOW)
     run.write_results({"precision": 0.81})
     assert list(run.path.glob("*.tmp")) == []
+
+
+# --------------------------------------------------------------------------- #
+# results.json survives a transient lock on the final rename
+#
+# Observed 2026-09-23: run_2026_09_23_3ba913 finished all 100 passages, then died
+# on os.replace with WinError 5. Every table was on disk and the run was lost
+# anyway, because the one unretried syscall is the last one.
+#
+# Each test creates the run BEFORE patching: create() writes config.json through
+# the same helper, so patching first would count its rename too.
+# --------------------------------------------------------------------------- #
+
+
+def test_write_results_retries_a_replace_that_is_briefly_locked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scanner holding the temp file for a moment must not lose a finished run."""
+    import orjson
+
+    run = RunDir.create(BASE_CFG, runs_root=tmp_path, now=NOW)
+
+    real_replace = run_module.os.replace
+    attempts = 0
+
+    def flaky(src: object, dst: object) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise PermissionError(5, "Access is denied")
+        real_replace(src, dst)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(run_module.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_module.os, "replace", flaky)
+
+    run.write_results({"precision": 0.81})
+
+    assert attempts == 3, "should have retried the locked rename, not given up"
+    assert orjson.loads(run.results_path.read_bytes())["precision"] == 0.81
+    assert list(run.path.glob("*.tmp")) == []
+
+
+def test_write_results_gives_up_and_keeps_the_temp_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lock that never clears still raises — but leaves the payload recoverable."""
+    import orjson
+
+    run = RunDir.create(BASE_CFG, runs_root=tmp_path, now=NOW)
+
+    def always_locked(*_a: object) -> None:
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(run_module.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_module.os, "replace", always_locked)
+
+    with pytest.raises(PermissionError):
+        run.write_results({"precision": 0.81})
+
+    leftover = list(run.path.glob("results.json.tmp"))
+    assert leftover, "the finished payload must survive for manual recovery"
+    assert orjson.loads(leftover[0].read_bytes())["precision"] == 0.81
+
+
+def test_write_results_does_not_retry_an_unrelated_oserror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a lock is transient. A broken path is a bug and must surface at once."""
+    run = RunDir.create(BASE_CFG, runs_root=tmp_path, now=NOW)
+    attempts = 0
+
+    def always_fails(*_a: object) -> None:
+        nonlocal attempts
+        attempts += 1
+        raise IsADirectoryError(21, "Is a directory")
+
+    monkeypatch.setattr(run_module.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_module.os, "replace", always_fails)
+
+    with pytest.raises(IsADirectoryError):
+        run.write_results({"precision": 0.81})
+    assert attempts == 1, "a non-lock error must not be retried"
