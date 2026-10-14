@@ -49,7 +49,8 @@ def _json(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        return data
     except json.JSONDecodeError:
         return None
 
@@ -86,7 +87,8 @@ def verdicts_by_cand(run: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         for v in _rows(run["_dir"] / "verdicts.jsonl"):
             vmap.setdefault(v["cand_id"], []).append(v)
         run["_vmap"] = vmap
-    return run["_vmap"]
+    cached: dict[str, list[dict[str, Any]]] = run["_vmap"]
+    return cached
 
 
 def metric_block(ev: dict[str, Any] | None, matcher: str) -> dict[str, Any] | None:
@@ -156,7 +158,7 @@ def attempts_for(run: dict[str, Any], chain: dict[str, Any]) -> list[dict[str, A
     return out
 
 
-def passage_graph(run: dict[str, Any], passage_id: str, focus: tuple) -> dict[str, Any]:
+def passage_graph(run: dict[str, Any], passage_id: str, focus: tuple[str, ...]) -> dict[str, Any]:
     """The whole passage as a graph: every first-try triple, and how it was judged.
 
     This is the view the panel sees — one abstract's extracted subgraph, with the
@@ -189,14 +191,14 @@ def passage_graph(run: dict[str, Any], passage_id: str, focus: tuple) -> dict[st
     return {"nodes": list(nodes.values()), "edges": edges}
 
 
-def chain_index(run: dict[str, Any]) -> dict[tuple, dict[str, Any]]:
+def chain_index(run: dict[str, Any]) -> dict[tuple[str, ...], dict[str, Any]]:
     """Key every retry chain by its root triple, so arms can be matched across runs.
 
     cand_id hashes fold in config_hash, so they never match between two runs — the
     surface triple is the only stable join key.
     """
     by_id = {c["cand_id"]: c for c in run["_cands"]}
-    out = {}
+    out: dict[tuple[str, ...], dict[str, Any]] = {}
     for t in _rows(run["_dir"] / "trajectories.jsonl"):
         c = by_id.get(t.get("root_cand_id"))
         if not c:
@@ -214,7 +216,7 @@ def chain_index(run: dict[str, Any]) -> dict[tuple, dict[str, Any]]:
 def build_pairs(targeted: dict[str, Any], random_run: dict[str, Any]) -> list[dict[str, Any]]:
     """Every triple both arms had to repair, with each arm's attempts and the graph."""
     tg, rd = chain_index(targeted), chain_index(random_run)
-    pairs = []
+    pairs: list[dict[str, Any]] = []
     for key in sorted(set(tg) & set(rd)):
         t, r = tg[key], rd[key]
         t_ok = t.get("disposition") == "accepted"

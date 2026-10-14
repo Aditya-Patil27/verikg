@@ -72,8 +72,10 @@ def main() -> None:
     cfg = record["config"]
     split = cfg["run"]["split"]
     if not (cfg["detect"]["enabled"] and cfg["verify"]["enabled"]):
-        sys.exit(f"{run}: needs a run with BOTH judges enabled; this one has "
-                 f"detect={cfg['detect']['enabled']} verify={cfg['verify']['enabled']}")
+        sys.exit(
+            f"{run}: needs a run with BOTH judges enabled; this one has "
+            f"detect={cfg['detect']['enabled']} verify={cfg['verify']['enabled']}"
+        )
 
     out_path = run / "ablations.json"
     if out_path.exists() and not args.force:
@@ -126,8 +128,12 @@ def main() -> None:
         types = RELATION_TYPES if relation_aware else None
         scores = [
             score_passage(
-                pairs[p], relations[p], normalize, contains=contains,
-                predicates=preds[p] if types else None, relation_types=types,
+                pairs[p],
+                relations[p],
+                normalize,
+                contains=contains,
+                predicates=preds[p] if types else None,
+                relation_types=types,
             )
             for p in passage_ids
         ]
@@ -150,21 +156,29 @@ def main() -> None:
         "arms": {},
     }
 
-    print(f"{run.name}: {len(first)} attempt-0 candidates "
-          f"({len(detect_fail)} detector fails, {len(verify_fail)} verifier fails)")
-    print(f"prompt {cfg['extract']['prompt']}, detector threshold "
-          f"{cfg['detect']['threshold']}, split {split}\n")
+    print(
+        f"{run.name}: {len(first)} attempt-0 candidates "
+        f"({len(detect_fail)} detector fails, {len(verify_fail)} verifier fails)"
+    )
+    print(
+        f"prompt {cfg['extract']['prompt']}, detector threshold {cfg['detect']['threshold']}, split {split}\n"
+    )
     print(f"{'arm':<4} {'kept':>5}   {'exact P':>18} {'exact R':>18} {'exact F1':>18}   {'+rel F1':>18}")
 
     for label, use_detect, use_verify in ARMS:
         kept = [
-            c for cid, c in first.items()
+            c
+            for cid, c in first.items()
             if not (use_detect and cid in detect_fail) and not (use_verify and cid in verify_fail)
         ]
-        ex, rel = score(kept, False), score(kept, True)
+        ex, ex_rel = score(kept, False), score(kept, True)
         report["arms"][label] = {
-            "note": ARM_NOTE[label], "detector": use_detect, "verifier": use_verify,
-            "kept": len(kept), "exact": ex, "exact+rel": rel,
+            "note": ARM_NOTE[label],
+            "detector": use_detect,
+            "verifier": use_verify,
+            "kept": len(kept),
+            "exact": ex,
+            "exact+rel": ex_rel,
         }
 
         def show(block: dict[str, Any], key: str) -> str:
@@ -173,16 +187,22 @@ def main() -> None:
                 return f"{'—':>18}"
             return f"{m['value'] * 100:5.1f}% [{m['ci_low'] * 100:4.1f},{m['ci_high'] * 100:5.1f}]"
 
-        print(f"{label:<4} {len(kept):>5}   {show(ex, 'pair_precision')} {show(ex, 'relation_recall')} "
-              f"{show(ex, 'f1')}   {show(rel, 'f1')}")
+        print(
+            f"{label:<4} {len(kept):>5}   {show(ex, 'pair_precision')} {show(ex, 'relation_recall')} "
+            f"{show(ex, 'f1')}   {show(ex_rel, 'f1')}"
+        )
 
     out_path.write_bytes(orjson.dumps(report, option=orjson.OPT_INDENT_2))
     print(f"\nwrote {out_path}")
-    print("A0 is the no-judge floor; A3 is this run's own attempt-0 output, cross-checked "
-          f"against results.json ({rebuilt} kept).")
+    print(
+        "A0 is the no-judge floor; A3 is this run's own attempt-0 output, cross-checked "
+        f"against results.json ({rebuilt} kept)."
+    )
     if cfg["detect"]["threshold"] == 0:
-        print("NOTE: threshold 0.0 means the detector never fails a triple on NO_SPAN_SUPPORT, "
-              "so A1 differs from A0 only by hard span failures, and A3 by the verifier alone.")
+        print(
+            "NOTE: threshold 0.0 means the detector never fails a triple on NO_SPAN_SUPPORT, "
+            "so A1 differs from A0 only by hard span failures, and A3 by the verifier alone."
+        )
 
 
 if __name__ == "__main__":
