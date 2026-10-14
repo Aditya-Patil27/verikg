@@ -1,7 +1,7 @@
 # VeriKG — the reproducibility contract (ADR-015).
 # Anything a teammate or a reviewer needs to do is one target here.
 
-.PHONY: help setup lint type test smoke dev trajectory reproduce figures schemas schemas-check data-manifest data-check leakage-lint ci clean
+.PHONY: help setup lint type test smoke dev trajectory reproduce figures schemas schemas-check data-manifest data-check leakage-lint ci clean detector-data detector-upload detector-train detector-fetch detector-eval
 
 help:  ## Show this help
 	@uv run python -c "import re;[print(f'  {m[1]:<16}{m[2]}') for l in open('Makefile',encoding='utf-8') for m in [re.match(r'^([a-z-]+):.*?## (.*)',l)] if m]"
@@ -54,6 +54,26 @@ reproduce:  ## Every system in the results table, on the frozen test split.
 	@echo "test split is FROZEN and may be touched at most twice (Master Guide 7.5)."
 	@echo "Confirm with the Data & Evaluation Lead, then remove this guard."
 	@exit 1
+
+# ---- ADR-004 fine-tuned detector (trains on a Kaggle GPU) ---------------------
+# Kaggle sees train-split pairs and unlabelled dev candidates only; dev gold is
+# joined back here by detector-eval (ADR-007). The dataset and kernel are private.
+
+detector-data:  ## Build the train-only NLI pairs in data/detector/
+	uv run python scripts/build_detector_data.py --force
+
+# Run from inside the folder: kaggle 2.2.4 breaks its upload cache path on `-p data/detector`.
+detector-upload:  ## Upload data/detector/ as a new version of the private Kaggle dataset
+	cd data/detector && kaggle datasets version -p . -m "rebuild" --dir-mode zip
+
+detector-train:  ## Push the training kernel to Kaggle (GPU); poll with `kaggle kernels status`
+	kaggle kernels push -p scripts/kaggle/detector --accelerator NvidiaTeslaT4
+
+detector-fetch:  ## Download the kernel's scores and report (not the ~1 GB models) into data/detector_out/
+	kaggle kernels output aditya32211/verikg-detector-train -p data/detector_out --force --file-pattern "(_scores\.jsonl|report\.json|\.log)$$"
+
+detector-eval:  ## Score the Kaggle detector against dev gold -> runs/detector_eval.json
+	uv run python scripts/eval_detector.py --force
 
 figures:  ## Regenerate every figure in the paper from runs/*/results.json
 	uv run python scripts/make_figures.py

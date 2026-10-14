@@ -1,0 +1,15 @@
+{
+  "id": "aditya32211/verikg-detector-train",
+  "title": "verikg-detector-train",
+  "code_file": "train_detector.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["aditya32211/verikg-detector-data"],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
