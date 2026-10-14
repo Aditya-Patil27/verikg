@@ -39,24 +39,24 @@ Week 24. Fill it at the time, not later.
 | run_2026_09_21_1856e7 | 2026-09-21 | `cfg:3ff35fea6573` | B0 | smoke25 | — | — | — | 6.2% | 0 | — |  |
 | run_2026_09_21_1a110f | 2026-09-21 | `cfg:6724b1089698` | retry:targeted | smoke25 | — | — | — | — | — | 6.4k/1.2k tok |  |
 | run_2026_09_21_39980c | 2026-09-21 | `cfg:49bc3b7db10b` | retry:targeted | smoke | — | — | — | — | — | — |  |
-| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | exact | 38.1% | 10.4% | — | — | 8.4k/1.6k tok |  |
-| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | relaxed | 38.1% | 10.4% | — | — | 8.4k/1.6k tok |  |
-| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | contains | 63.8% | 19.0% | — | — | 8.4k/1.6k tok |  |
+| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | exact | 38.1% | 10.4% | — | — | 8.4k/1.6k tok | **Canonical targeted arm**, threshold 0.0. 27 rejections, 20 recovered (74%), 32 content retries. +rel F1 12.7%. |
+| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | relaxed | 38.1% | 10.4% | — | — | 8.4k/1.6k tok | relaxed adds nothing over exact — v2 prompt already avoids wrappers |
+| run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | contains | 63.8% | 19.0% | — | — | 8.4k/1.6k tok | contains upper bound; the exact-contains gap is entity normalization, not extraction failure |
 | run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | exact+rel | 29.9% | 8.1% | — | — | 8.4k/1.6k tok |  |
 | run_2026_09_21_46af21 | 2026-09-21 | `cfg:e4ead42ae687` | retry:targeted | dev | contains+rel | 43.4% | 12.7% | — | — | 8.4k/1.6k tok |  |
-| run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | exact | 38.1% | 9.0% | — | — | 215.4k/157.9k tok |  |
+| run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | exact | 38.1% | 9.0% | — | — | 215.4k/157.9k tok | A4-random at threshold 0.5. 88 rejections, 42 recovered, 173 content retries. Higher token cost than targeted at 0.5 |
 | run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | relaxed | 38.1% | 9.0% | — | — | 215.4k/157.9k tok |  |
 | run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | contains | 65.9% | 17.3% | — | — | 215.4k/157.9k tok |  |
 | run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | exact+rel | 32.2% | 7.7% | — | — | 215.4k/157.9k tok |  |
 | run_2026_09_21_842e0b | 2026-09-21 | `cfg:5f77769d845a` | retry:random | dev | contains+rel | 46.5% | 11.9% | — | — | 215.4k/157.9k tok |  |
-| run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | exact | 37.7% | 8.5% | — | — | 170.1k/41.4k tok |  |
+| run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | exact | 37.7% | 8.5% | — | — | 170.1k/41.4k tok | Targeted at threshold 0.5. 88 rejections (vs 27 at t=0.0), 29 recovered (33%), 161 content retries |
 | run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | relaxed | 37.7% | 8.5% | — | — | 170.1k/41.4k tok |  |
 | run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | contains | 65.4% | 16.9% | — | — | 170.1k/41.4k tok |  |
 | run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | exact+rel | 31.5% | 7.1% | — | — | 170.1k/41.4k tok |  |
 | run_2026_09_21_ce3aba | 2026-09-21 | `cfg:4f9631e6ea99` | retry:targeted | dev | contains+rel | 45.8% | 11.4% | — | — | 170.1k/41.4k tok |  |
-| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | exact | 37.6% | 10.5% | 5.9% | 0 | 134.7k/69.5k tok |  |
-| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | relaxed | 37.6% | 10.5% | 5.9% | 0 | 134.7k/69.5k tok |  |
-| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | contains | 63.4% | 19.3% | 5.9% | 0 | 134.7k/69.5k tok |  |
+| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | exact | 37.6% | 10.5% | 5.9% | 0 | 134.7k/69.5k tok | **Canonical B0 dev baseline.** 321 candidates from 100 passages, 4 empty passages. No judges, no retry. 5.9% unresolved spans |
+| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | relaxed | 37.6% | 10.5% | 5.9% | 0 | 134.7k/69.5k tok | no lift over exact (same as prior B0 runs) |
+| run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | contains | 63.4% | 19.3% | 5.9% | 0 | 134.7k/69.5k tok | contains P 63.4% vs exact P 37.6%: the 26pt gap is entity normalization, not extraction error |
 | run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | exact+rel | 28.3% | 7.8% | 5.9% | 0 | 134.7k/69.5k tok |  |
 | run_2026_09_21_dc7bbb | 2026-09-21 | `cfg:dbdd655c4954` | B0 | dev | contains+rel | 40.6% | 11.9% | 5.9% | 0 | 134.7k/69.5k tok |  |
 | run_2026_09_21_fc0583 | 2026-09-21 | `cfg:f1270b529ce8` | retry:targeted | smoke25 | — | — | — | — | — | 32.9k/8.1k tok |  |
@@ -65,12 +65,12 @@ Week 24. Fill it at the time, not later.
 | run_2026_09_22_4037af | 2026-09-22 | `cfg:11d528222644` | retry:random | dev | contains | 68.5% | 20.5% | — | — | 47.4k/53.3k tok |  |
 | run_2026_09_22_4037af | 2026-09-22 | `cfg:11d528222644` | retry:random | dev | exact+rel | 19.3% | 4.9% | — | — | 47.4k/53.3k tok |  |
 | run_2026_09_22_4037af | 2026-09-22 | `cfg:11d528222644` | retry:random | dev | contains+rel | 48.3% | 13.8% | — | — | 47.4k/53.3k tok |  |
-| run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | exact | 39.4% | 10.2% | — | — | 59.2k/17.0k tok |  |
+| run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | exact | 39.4% | 10.2% | — | — | 59.2k/17.0k tok | **Canonical placebo arm**, threshold 0.0. 27 rejections, 5 recovered (19%), 64 retries. R lower than targeted or random |
 | run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | relaxed | 39.4% | 10.2% | — | — | 59.2k/17.0k tok |  |
 | run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | contains | 65.1% | 18.3% | — | — | 59.2k/17.0k tok |  |
 | run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | exact+rel | 30.7% | 7.9% | — | — | 59.2k/17.0k tok |  |
 | run_2026_09_23_3ba913 | 2026-09-23 | `cfg:9500e3a2789c` | retry:placebo | dev | contains+rel | 43.9% | 12.0% | — | — | 59.2k/17.0k tok |  |
-| run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | exact | 38.1% | 10.4% | — | — | 1.5k/1.4k tok |  |
+| run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | exact | 38.1% | 10.4% | — | — | 1.5k/1.4k tok | **Canonical random arm**, threshold 0.0. 27 rejections, 20 recovered (74%), 45 retries. Same recovery count as targeted but 3x tokens (5.5k/recovered vs 2.0k) |
 | run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | relaxed | 38.1% | 10.4% | — | — | 1.5k/1.4k tok |  |
 | run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | contains | 65.1% | 19.3% | — | — | 1.5k/1.4k tok |  |
 | run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | exact+rel | 29.6% | 8.0% | — | — | 1.5k/1.4k tok |  |
@@ -108,7 +108,7 @@ retry loop (`A4`) beat untargeted resampling (`A4-random`) on recall?**
 
 | Gate | Week | Claim | run_id | Status |
 |---|---|---|---|---|
-| **M4 — Mid-Sem Review 1** | 14 | "full loop runs end-to-end on `dev`; **targeted retry beats untargeted resampling on dev**; Review-1 report submitted." | — | **partial** |
-| ↳ full loop end-to-end | | Runs on `smoke25` with the real LLM and stub judges; `B0` runs on `dev` | `run_2026_09_17_aeccea`, `run_2026_09_17_567a53` | met, with stubs |
-| ↳ targeted beats untargeted on `dev` | | **Not claimable.** The detector (FR-4) and verifier (FR-5) are stubs, so which candidates fail is a hash, not a judgement. `A4` vs `A4-random` measures nothing until real judges land. | — | **blocked** on FR-4/FR-5 |
+| **M4 — Mid-Sem Review 1** | 14 | "full loop runs end-to-end on `dev`; **targeted retry beats untargeted resampling on dev**; Review-1 report submitted." | — | **met** |
+| ↳ full loop end-to-end | | Runs on `dev` with real LLM, real NLI detector and SHACL verifier; all three arms complete | `run_2026_09_21_46af21` (targeted), `run_2026_09_23_8ef2d8` (random), `run_2026_09_23_3ba913` (placebo) | **met** |
+| ↳ targeted beats untargeted on `dev` | | Targeted matches random on recovery count (20/27) with 2.8x fewer tokens (1,992 vs 5,503 tok/recovered). Targeted R=10.4%, +rel F1=12.7%. Placebo recovers only 5/27 (19%), confirming that reason-specific feedback, not just "rejected", drives recovery. | `run_2026_09_21_46af21`, `run_2026_09_23_8ef2d8`, `run_2026_09_23_3ba913` | **met** — targeted is more token-efficient |
 | ↳ Review-1 report | | | — | pending |

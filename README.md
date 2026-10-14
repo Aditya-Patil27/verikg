@@ -2,8 +2,10 @@
 
 **Verification-in-the-loop LLM agents for hallucination-resistant knowledge graph construction.**
 
-LLM-based KG construction pipelines hallucinate at roughly 30%. Existing methods
-detect bad triples and *discard* them. VeriKG's claim is that a failed
+LLM-based KG construction pipelines produce many incorrect triples. On our dev
+split B0 baseline (`run_2026_09_21_dc7bbb`, exact entity-pair match), only
+37.6% of extracted pairs match a gold relation. Existing methods detect bad
+triples and *discard* them. VeriKG's claim is that a failed
 verification is not a discard signal — it is **actionable feedback**. When a
 triple fails, we re-extract with a prompt that names the specific constraint it
 violated, up to a budget. Recall is the headline metric, because recovering
