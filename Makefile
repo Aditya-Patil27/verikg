@@ -1,7 +1,7 @@
 # VeriKG — the reproducibility contract (ADR-015).
 # Anything a teammate or a reviewer needs to do is one target here.
 
-.PHONY: help setup lint type test smoke dev trajectory reproduce figures schemas schemas-check data-manifest data-check leakage-lint ci clean detector-data detector-upload detector-train detector-fetch detector-eval
+.PHONY: help setup lint type test smoke dev trajectory reproduce figures tables paper schemas schemas-check data-manifest data-check leakage-lint ci clean detector-data detector-upload detector-train detector-fetch detector-eval
 
 help:  ## Show this help
 	@uv run python -c "import re;[print(f'  {m[1]:<16}{m[2]}') for l in open('Makefile',encoding='utf-8') for m in [re.match(r'^([a-z-]+):.*?## (.*)',l)] if m]"
@@ -77,6 +77,11 @@ detector-eval:  ## Score the Kaggle detector against dev gold -> runs/detector_e
 
 figures:  ## Regenerate every figure in the paper from runs/*/results.json
 	uv run python scripts/make_figures.py
+
+tables:  ## Regenerate every table in the paper from run data
+	uv run python scripts/make_tables.py
+
+paper: figures tables  ## Regenerate all paper figures and tables
 
 ci: lint type test schemas-check leakage-lint data-check  ## What CI runs. Run it before you push.
 

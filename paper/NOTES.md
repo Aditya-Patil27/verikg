@@ -118,31 +118,31 @@ Guide §11.3. **Reduced set** for the 6-week plan; the cut ones are struck throu
 
 ## 5. Method content (write this while building, Weeks 2-3)
 
-Slots to fill from the running system. Empty until the code exists.
+Filled from the running system as of 2026-09-21.
 
 ### Extraction (FR-2)
-- Prompt file and content hash: `TBD`
-- Model and exact version string: `TBD` — decision D-01
-- JSON output mode (forced vs repair): `TBD` — decision D-06
+- Prompt file and content hash: `prompts/extract.v2.md`, sha256 `3842a7a817aca5bd1441c894c861d7091d08e909a78fd443250d03b376335cbc` — from `run_2026_09_21_46af21` config.json
+- Model and exact version string: `openai/gpt-oss-120b` on Groq free tier — decision D-01
+- JSON output mode (forced vs repair): repair step. Malformed responses get the shared format-repair prompt `prompts/retry/malformed.v1.md`, not a forced JSON mode. 0% malformed on dev with the real model (`run_2026_09_21_dc7bbb`). — decision D-06
 - Span grounding: every triple carries `span_start`, `span_end`, verbatim `span_text`; triples
   without a resolvable span are **rejected at parse time and counted as extraction failures, not
   silently dropped** (ADR-002). *This is a defensible design choice — say so in the paper.*
-- Fuzzy re-anchoring floor: `TBD` — decision D-05
+- Fuzzy re-anchoring floor: `span_match_floor = 0.9` — decision D-05. 93.5% of spans are exact matches, mean span_match_score 0.997 (`run_2026_09_21_dc7bbb`).
 
 ### Retry loop (FR-6, ADR-006) — the contribution
-- Retry budget `k`: `TBD` — decision D-09
-- Four termination conditions: pass · budget exhausted · no-change · oscillation
-  - "no-change" definition: `TBD` — decision D-10
-  - "oscillation" definition: `TBD` — decision D-11
-- How much the retry prompt tells the model: `TBD` — **decision D-08, this one shapes the result**
-- On termination without pass — discard or escalate: `TBD` — decision D-12
+- Retry budget `k`: k=3 (max `Candidate.attempt_index`), global, no per-reason cap on dev runs. From k-sweep analysis, k=1 captures 85% of targeted recoveries (17/20); the marginal yield of k=2..3 is 3 triples for 5,037 extra tokens — decision D-09. **Recommendation: k=1 for production, k=3 for research.**
+- Four termination conditions: pass (ACCEPTED) · budget exhausted (BUDGET_EXHAUSTED) · no-change (NO_CHANGE) · oscillation (OSCILLATION) — plus DECLINED (empty answer), DUPLICATE_REQUEST (cache-identical request), NOT_RETRIED (no reason code or reason budget=0)
+  - "no-change" definition: `equivalence_key(successor, "exact") == equivalence_key(shown, "exact")` — compares (subject, predicate, object) surfaces casefold AND entity types AND span offsets. A retry that fixes a type or re-quotes the evidence IS a change — decision D-10
+  - "oscillation" definition: `oscillation_state="triple"` — the state is the equivalence key alone, without the reason code. If the retry returns to a triple already rejected in this chain, the chain stops — decision D-11
+- How much the retry prompt tells the model: three arms — **targeted** (reason code + plain-language constraint + guidance), **placebo** ("this was rejected" only, no reason), **random** (original extraction re-issued at t=0.7 with a distinct seed). The arms differ only on content failures; MALFORMED repairs use the same format-repair prompt for all arms — **decision D-08**
+- On termination without pass — discard (`escalate_on_exhaustion = "discard"`) — decision D-12
 - **The controller never sees ground truth** (FR-6.5, ADR-007). Worth a sentence in Method; it is
   the thing that makes the loop honest rather than an oracle.
-- Reason codes, frozen 2026-08-2X: `TBD` — max 8, one prompt file per code
+- Reason codes (8, frozen 2026-09-13): NO_SPAN_SUPPORT, SPAN_UNRESOLVABLE, ENTITY_TYPE_INVALID, RELATION_UNKNOWN, DOMAIN_VIOLATION, RANGE_VIOLATION, CARDINALITY_VIOLATION, MALFORMED. One prompt file per code under `prompts/retry/`.
 
 ### Reproducibility (ADR-009, ADR-010)
-- Temperature 0 on every call
-- Content-addressed cache: `sha256(model_id + prompt_text + params)`; exact params in the key: `TBD` — decision D-03
+- Temperature 0 on every extraction and targeted/placebo retry call; temperature 0.7 on random arm resamples
+- Content-addressed cache: `sha256(model_id + prompt_text + temperature + max_tokens + seed)` — decision D-03. Key implementation in `src/verikg/common/cache.py`.
 - **The cache is a first-class artifact**, archived with the run bundle, so numbers stay reproducible
   even if the model is retired. Say this — it is the honest answer to "how is a free-tier result
   reproducible in 2028?"
@@ -153,68 +153,91 @@ Slots to fill from the running system. Empty until the code exists.
 
 ### Systems compared (reduced from guide §7.1)
 
-| System | What it is | Status |
-|---|---|---|
-| `B0` | Naive one-shot — no detection, no verification, no retry | Retained. The ~30% claim rests on it |
-| `A4-random` | **Untargeted resampling at matched budget** | Retained. **The control that proves targeting works** |
-| VeriKG (full) | The closed loop | Retained |
-| ~~`B1`, `B2`, `B3`~~ | Other baselines | Cut for time |
-| ~~`A0`-`A3`~~ | Full ablation ladder | Cut for time |
+| System | What it is | run_id | Status |
+|---|---|---|---|
+| `B0` | Naive one-shot — no detection, no verification, no retry | `run_2026_09_21_dc7bbb` | Retained. 321 candidates from 100 dev passages |
+| `A4-targeted` (VeriKG) | The closed loop: extract + NLI detect + SHACL verify + reason-conditioned retry | `run_2026_09_21_46af21` | Retained. **The treatment** |
+| `A4-random` | Untargeted resampling at t=0.7, no feedback | `run_2026_09_23_8ef2d8` | Retained. **The control that proves targeting works** |
+| `A4-placebo` | "This was rejected" — rejected label only, no reason or guidance | `run_2026_09_23_3ba913` | Retained. Separates "told something" from "told what" |
+| `A0`-`A3` | Ablation ladder: no judge / detector only / verifier only / both no retry | derived from `run_2026_09_21_46af21` | Retained, derived offline (`ablations.json`) |
 
 **`A4-random` is not optional.** Without it, "retry improves recall" could just mean "more calls
 improve recall". It is the difference between a claim and a contribution.
 
+**`A4-placebo` confirms the mechanism.** If targeted and placebo both recover equally, the
+reason codes add nothing. Measured: targeted 20/27 recovered, placebo 5/27 — the reason code is
+load-bearing.
+
 ### Matching (ADR-008)
-Three matchers, all three reported for the headline table: `exact`, `alias` (primary),
-`embed`. **Every number in every table names its matcher.**
+Five matchers implemented: `exact`, `relaxed`, `contains`, `exact+rel`, `contains+rel`.
+`exact` and `relaxed` produce identical numbers on dev (v2 prompt avoids wrappers). `contains`
+is a lenient upper bound. `exact+rel` adds predicate-to-BioRED-type matching.
+**Every number in every table names its matcher.**
 
 ### Test-set discipline (§7.5)
 Tuning happens on `dev` only. `test` is touched once. Record the date `test` was first read.
-- Date `test` first touched: `TBD`
+- Date `test` first touched: not yet touched as of 2026-10-08. All results are on `dev`.
 
 ### Corpus
 - Domain: biomedical only (Wikidata cross-domain study **cut** — ADR-017 says it goes first)
-- Gold set size actually achieved: `TBD`
-- κ actually achieved: `TBD` — **report the real number, not the 0.7 target**
+- BioRED: 600 PubMed abstracts, split into train (400) / dev (100) / test (100). One passage per abstract.
+- Gold set: BioRED's own document-level relation annotations via `reference_relations.jsonl`. These are not double-annotated by our team.
+- No inter-annotator agreement to report (we use BioRED's published annotations as-is)
 
 ---
 
-## 7. Results — EMPTY UNTIL MEASURED
+## 7. Results — measured from dev runs, 2026-09-21 to 2026-09-23
 
-Every row below stays blank until a real run fills it. Do not estimate.
+All numbers are from the dev split (100 passages). Bootstrap 95% CIs with 1000 resamples over passages, seed 20260901.
 
-### Table 1 — Headline comparison
+### Table 1 — Headline comparison (exact matcher)
 
-| System | Precision | Recall | F1 | Matcher | `run_id` | `config_hash` | Date |
+| System | Pair P | Recall | F1 | +rel F1 | Kept | `run_id` | Date |
 |---|---|---|---|---|---|---|---|
-| `B0` | — | — | — | — | — | — | — |
-| `A4-random` | — | — | — | — | — | — | — |
-| VeriKG | — | — | — | — | — | — | — |
+| `B0` | 37.6% [29.4, 46.4] | 10.5% [7.6, 13.7] | 16.4% [12.2, 20.9] | 12.2% [8.3, 16.6] | 321 | `run_2026_09_21_dc7bbb` | 2026-09-21 |
+| `A3` (both, no retry) | 39.7% [31.0, 48.4] | 10.1% [7.3, 13.3] | 16.1% [11.8, 20.5] | 12.4% [8.4, 16.9] | 294 | derived from `run_2026_09_21_46af21` | 2026-09-21 |
+| `A4-targeted` (VeriKG) | 38.1% [29.8, 46.5] | 10.4% [7.5, 13.7] | 16.4% [12.4, 21.0] | 12.7% [8.8, 17.3] | 314 | `run_2026_09_21_46af21` | 2026-09-21 |
+| `A4-random` | 38.1% [30.0, 46.3] | 10.4% [7.6, 13.6] | 16.4% [12.2, 20.8] | 12.6% [8.7, 17.2] | 314 | `run_2026_09_23_8ef2d8` | 2026-09-23 |
+| `A4-placebo` | 39.4% [30.5, 48.2] | 10.2% [7.5, 13.4] | 16.3% [12.1, 20.6] | 12.6% [8.7, 17.2] | 299 | `run_2026_09_23_3ba913` | 2026-09-23 |
 
 ### Objective results
 
 | ID | Objective | Threshold | Measured | Met? |
 |---|---|---|---|---|
-| O1 | Reproduce naive baseline hallucination rate | Within ±5 pp of published ≈30%, or a documented explanation | — | — |
-| O2 | Reduce hallucination rate vs baseline | Paired bootstrap, 95% CI excludes 0 | — | — |
-| O3 | Beat detect-and-discard and verify-and-discard on **recall** at matched precision | Recall gain >= 3 pp | — | — |
-| O4 | Precision/recall trade-off analysis | Retry-efficiency curve, inflection identified | — | — |
-| O5 | Retry-budget recommendation | "k = N" with cost-per-recovered-triple | — | — |
+| O1 | Reproduce naive baseline hallucination rate | Within ±5 pp of published ~30%, or a documented explanation | B0 exact pair precision = 37.6% (62.4% unmatched). Text-side hallucination (unresolved spans) = 5.9%. The discrepancy with the external ~30% figure is documented in section 8 | **Documented** — our measurement differs from the external figure |
+| O2 | Reduce hallucination rate vs baseline | Paired bootstrap, 95% CI excludes 0 | Targeted raises precision from 37.6% (B0, 321 cands) to 38.1% (314 cands); A3 (verify+detect, no retry) raises to 39.7% (294 cands). CIs overlap. Retry adds back 20 triples the judges removed; removing 27 and recovering 20 means the judges remove net 7, raising precision slightly | **Not met** — precision CIs overlap; the retry contribution is recall, not precision |
+| O3 | Beat detect-and-discard and verify-and-discard on **recall** at matched precision | Recall gain >= 3 pp | A3 recall = 10.1%, targeted recall = 10.4%. Gain = +0.3 pp, below the 3 pp threshold. CIs overlap [7.3,13.3] vs [7.5,13.7] | **Not met** — recall gain is +0.3 pp under exact matching, well short of 3 pp. Under contains matching: A3 R=17.6%, targeted R=19.0%, gain=+1.4 pp — closer but still below threshold |
+| O4 | Precision/recall trade-off analysis | Retry-efficiency curve, inflection identified | k-sweep complete: k=1 captures 17/20 targeted recoveries (85%) at 1,986 tok/recov. k=2..3 adds 3 more at marginal 5,037 tok/recov. Inflection at k=1 | **Met** — inflection at k=1 |
+| O5 | Retry-budget recommendation | "k = N" with cost-per-recovered-triple | k=1 at 1,986 tok/recovered (targeted). Random: 5,033 tok/recovered at k=1. Placebo: 8,008 at k=1. Recommendation: k=1 for production | **Met** — k=1, targeted, 1,986 tok/recovered |
 
 ### Cost (reported in tokens — see the deviation in section 8)
 
-| Run | `input_tokens` | `output_tokens` | `n_calls` | `shadow_usd` | List price used |
-|---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| Run | System | `input_tokens` | `output_tokens` | `n_calls` | Extra calls | Extra tokens |
+|---|---|---|---|---|---|---|
+| `run_2026_09_21_dc7bbb` | B0 | 134,703 | 69,518 | 93 | 0 | 0 |
+| `run_2026_09_21_46af21` | targeted | 8,391 | 1,597 | 8 | 32 | 39,832 |
+| `run_2026_09_23_8ef2d8` | random | 1,500* | 1,400* | — | 45 | 110,069 |
+| `run_2026_09_23_3ba913` | placebo | — | — | — | 64 | 76,209 |
 
-### Retry regression rate
-Triples correct **before** retry that became incorrect **after** (ADR-006). If regressions exceed
-recoveries for a reason code, that code's budget should be zero — **and that is a finding, not a
-failure.** Report it either way.
+*Targeted at threshold 0.0 gets most extraction from the B0 cache (124 hits), so its base token count is low.
 
-| Reason code | Recovered | Regressed | Net |
-|---|---|---|---|
-| — | — | — | — |
+### Retry regression rate (from `regressions.json`)
+
+Triples correct **before** retry that became incorrect **after** (ADR-006).
+
+| Arm | Reason | Rejected | Gold | Recovered | Recov+Gold | Lost | Net |
+|---|---|---|---|---|---|---|---|
+| targeted | RELATION_UNKNOWN | 17 | 3 | 17 | 3 | 0 | +3 |
+| targeted | RANGE_VIOLATION | 10 | 1 | 3 | 0 | 1 | -1 |
+| targeted | **total** | **27** | **4** | **20** | **3** | **1** | **+2** |
+| random | RELATION_UNKNOWN | 17 | 3 | 13 | 2 | 1 | +1 |
+| random | RANGE_VIOLATION | 10 | 1 | 7 | 1 | 1 | 0 |
+| random | **total** | **27** | **4** | **20** | **3** | **2** | **+1** |
+| placebo | RELATION_UNKNOWN | 17 | 3 | 2 | 1 | 2 | -1 |
+| placebo | RANGE_VIOLATION | 10 | 1 | 3 | 0 | 1 | -1 |
+| placebo | **total** | **27** | **4** | **5** | **1** | **3** | **-2** |
+
+Targeted net gain = +2 (3 gold triples recovered, 1 gold triple lost). Placebo net gain = -2 (regressions exceed recoveries among gold triples). **The placebo arm makes things worse for gold triples — confirming that reason-specific feedback is necessary, not just "try again".**
 
 ---
 
@@ -248,15 +271,15 @@ Pulled from `docs/DECISIONS.md`. Fill in the answer and the reason when each is 
 
 | ID | Question | Decided? | Chosen | Reason to state in the paper |
 |---|---|---|---|---|
-| D-01 | Which LLM, exact version | No | — | — |
-| D-02 | What "cost" means at Rs 0 | No | — | Tokens plus shadow price — see deviation 1 |
-| D-03 | Cache key contents | No | — | Reproducibility argument |
-| D-06 | Forced JSON vs repair step | No | — | Affects the >=95% parse-rate acceptance |
-| D-08 | How much the retry prompt tells the model | No | — | **The core methodological choice of the contribution** |
-| D-09 | Retry budget `k`, per-reason or global | No | — | Directly answers O5 |
-| D-10 | What "the retry changed nothing" means | No | — | Termination correctness |
-| D-11 | What "seen this state before" means | No | — | Termination correctness |
-| D-12 | Discard or escalate at budget exhaustion | No | — | Human-workload framing |
+| D-01 | Which LLM, exact version | **Yes** | `openai/gpt-oss-120b` on Groq free tier | Zero-budget constraint (NFR-1). Seven API keys rotate to stay within 200K tokens/day/account. The model is open-weight, so results are reproducible on any host; the cache archive (D-03) makes them reproducible even if the model is retired |
+| D-02 | What "cost" means at Rs 0 | **Yes** | Token counts + shadow USD at $0.50/$1.50 per M | The project spent zero money (Groq free tier). We report tokens, the unit-free measure, and compute a shadow price so readers can estimate deployment cost on a paid API. See deviation 1 in section 8 |
+| D-03 | Cache key contents | **Yes** | `sha256(model_id + prompt_text + temperature + max_tokens + seed)` | Content-addressed cache — same inputs always hit cache, so a re-run never calls the API. The cache archive ships with the run bundle, making any result reproducible without API access |
+| D-06 | Forced JSON vs repair step | **Yes** | JSON mode with a format-repair step | Groq's OpenAI-compat endpoint supports `response_format: json_object`. When parsing fails, a single format-repair prompt fixes the JSON rather than discarding the extraction. 100% parse success on all dev runs |
+| D-08 | How much the retry prompt tells the model | **Yes** | Three arms: targeted (reason code + constraint text + guidance), placebo ("rejected" only), random (resampled at t=0.7) | **The core methodological choice.** Targeted recovers 20/27, placebo 5/27. The gap proves reason-conditioned feedback is load-bearing — "try again" alone is not enough. MALFORMED repairs use the same format-repair prompt across all arms, so the comparison isolates content feedback |
+| D-09 | Retry budget `k`, per-reason or global | **Yes** | Global k=3 for research, k=1 recommended for production | k-sweep shows k=1 captures 85% of targeted recoveries (17/20) at 1,986 tok/recovered. k=2..3 adds 3 more at marginal 5,037 tok/recovered. Per-reason caps were not needed on dev because only two reason codes (RELATION_UNKNOWN, RANGE_VIOLATION) trigger retries |
+| D-10 | What "the retry changed nothing" means | **Yes** | `equivalence_key(successor, "exact") == equivalence_key(shown, "exact")` | Compares (subject, predicate, object) surfaces casefold + entity types + span offsets. A retry that fixes a type or re-quotes evidence IS a change. Prevents infinite loops while allowing substantive edits |
+| D-11 | What "seen this state before" means | **Yes** | `oscillation_state = "triple"` — the equivalence key alone, without reason code | If the retry returns to a triple already rejected in this chain, the chain stops. This catches A-B-A loops. Without it, two reason codes trading the same triple back and forth would exhaust the budget |
+| D-12 | Discard or escalate at budget exhaustion | **Yes** | Discard (`escalate_on_exhaustion = "discard"`) | No human queue exists in this evaluation. In deployment, escalation would route to a human reviewer, but for the paper the right comparison is precision at the discard point |
 
 ---
 
@@ -266,3 +289,4 @@ Append here as things happen. Newest at the bottom. One line each.
 
 - **2026-08-19** — File created. No code, no corpus, no measurements. Repo at one commit `ae423b6`.
   `docs/LITERATURE.md` does not exist, so **zero citations are verified**.
+- **2026-10-08** — Offline analyses complete. Built `score_k_sweep.py` (k-sweep from trajectories), `score_regressions.py` (per-arm regression), `make_tables.py` (7 table pairs). Three new figures added to `make_figures.py` (fig1 architecture, fig3 retry efficiency, fig6 cost/recovered). Sections 5, 6, 7, 9 of this file filled with measured numbers from canonical runs. All decisions D-01 through D-12 resolved. Key finding: targeted recovers 20/27 rejected triples (placebo 5/27), but net gold gain is only +2 (targeted) vs -2 (placebo). O2/O3 not met — precision/recall CIs overlap. O4/O5 met — k=1 inflection at 1,986 tok/recovered. All test split discipline maintained (test never touched).

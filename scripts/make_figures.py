@@ -197,6 +197,415 @@ def render_fig5_failure_reasons(runs: list[dict[str, Any]], out_path: Path) -> N
     print(f"Generated {out_path} from {target['run_id']}")
 
 
+# ---- Canonical run IDs for k-sweep figures -------------------------------- #
+_K_SWEEP_RUNS: dict[str, str] = {
+    "targeted": "run_2026_09_21_46af21",
+    "random": "run_2026_09_23_8ef2d8",
+    "placebo": "run_2026_09_23_3ba913",
+}
+_ARM_COLORS: dict[str, str] = {
+    "targeted": "#2563eb",
+    "random": "#059669",
+    "placebo": "#d97706",
+}
+_ARM_LABELS: dict[str, str] = {
+    "targeted": "Targeted",
+    "random": "Random",
+    "placebo": "Placebo",
+}
+
+
+def _load_k_sweeps() -> dict[str, dict[str, Any]]:
+    """Load k_sweep.json for each canonical retry arm."""
+    sweeps: dict[str, dict[str, Any]] = {}
+    for arm, run_id in _K_SWEEP_RUNS.items():
+        path = RUNS_DIR / run_id / "k_sweep.json"
+        if path.exists():
+            with open(path, encoding="utf-8") as f:
+                sweeps[arm] = json.load(f)
+    return sweeps
+
+
+def render_fig3_retry_efficiency(sweeps: dict[str, dict[str, Any]], out_path: Path) -> None:
+    """Figure 3: Recall and +rel F1 vs k per retry arm."""
+    if not sweeps:
+        return
+
+    width, height = 640, 380
+    ml, mr, mt, mb = 70, 30, 50, 60
+    cw = width - ml - mr
+    ch = height - mt - mb
+
+    ks = [0, 1, 2, 3]
+    # Collect all recall values to find scale
+    all_vals: list[float] = []
+    for _arm, data in sweeps.items():
+        for k in ks:
+            entry = data["sweep"].get(str(k), {})
+            for metric_key in ("exact", "exact+rel"):
+                block = entry.get(metric_key, {})
+                val = block.get("relation_recall", {}).get("value")
+                if val is not None:
+                    all_vals.append(val * 100)
+                fval = block.get("f1", {}).get("value")
+                if fval is not None:
+                    all_vals.append(fval * 100)
+
+    if not all_vals:
+        return
+
+    y_max = max(all_vals) * 1.3
+    y_max = max(y_max, 5)  # minimum scale
+
+    def x_pos(k: int) -> float:
+        return ml + (k / 3) * cw
+
+    def y_pos(v: float) -> float:
+        return mt + ch - (v / y_max) * ch
+
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="system-ui, -apple-system, sans-serif">\n'
+        f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
+        f'  <text x="{width / 2}" y="28" font-size="14" font-weight="bold" '
+        f'text-anchor="middle" fill="#111827">'
+        f"Figure 3: Recall &amp; +rel F1 vs Retry Budget k</text>\n"
+    ]
+
+    # Axes
+    svg.append(
+        f'  <line x1="{ml}" y1="{mt + ch}" x2="{ml + cw}"'
+        f' y2="{mt + ch}" stroke="#9ca3af" stroke-width="1.5" />\n'
+        f'  <line x1="{ml}" y1="{mt}" x2="{ml}"'
+        f' y2="{mt + ch}" stroke="#9ca3af" stroke-width="1.5" />\n'
+    )
+    # Y-axis label
+    svg.append(
+        f'  <text x="16" y="{mt + ch / 2}" font-size="12" fill="#4b5563" '
+        f'text-anchor="middle" transform="rotate(-90,16,{mt + ch / 2})">%</text>\n'
+    )
+    # X-axis label
+    svg.append(
+        f'  <text x="{ml + cw / 2}" y="{height - 8}" font-size="12" fill="#4b5563" '
+        f'text-anchor="middle">Retry budget k</text>\n'
+    )
+    # Y ticks
+    for pct in range(0, int(y_max) + 2, 2):
+        if pct > y_max:
+            break
+        y = y_pos(pct)
+        svg.append(
+            f'  <text x="{ml - 8}" y="{y + 4}" font-size="11"'
+            f' text-anchor="end" fill="#4b5563">{pct}</text>\n'
+            f'  <line x1="{ml}" y1="{y}" x2="{ml + cw}" y2="{y}"'
+            f' stroke="#e5e7eb" stroke-dasharray="3,3" />\n'
+        )
+    # X ticks
+    for k in ks:
+        xp = x_pos(k)
+        svg.append(
+            f'  <text x="{xp}" y="{mt + ch + 20}" font-size="12"'
+            f' text-anchor="middle" fill="#4b5563">{k}</text>\n'
+        )
+
+    # Plot lines for each arm
+    for arm, data in sweeps.items():
+        color = _ARM_COLORS[arm]
+        label = _ARM_LABELS[arm]
+
+        # Recall line (solid)
+        recall_pts: list[tuple[float, float]] = []
+        for k in ks:
+            entry = data["sweep"].get(str(k), {})
+            val = entry.get("exact", {}).get("relation_recall", {}).get("value")
+            if val is not None:
+                recall_pts.append((x_pos(k), y_pos(val * 100)))
+        if len(recall_pts) >= 2:
+            points = " ".join(f"{x:.1f},{y:.1f}" for x, y in recall_pts)
+            svg.append(f'  <polyline points="{points}" fill="none" stroke="{color}" stroke-width="2" />\n')
+        for x, y in recall_pts:
+            svg.append(f'  <circle cx="{x:.1f}" cy="{y:.1f}" r="3.5" fill="{color}" />\n')
+
+        # +rel F1 line (dashed)
+        f1_pts: list[tuple[float, float]] = []
+        for k in ks:
+            entry = data["sweep"].get(str(k), {})
+            val = entry.get("exact+rel", {}).get("f1", {}).get("value")
+            if val is not None:
+                f1_pts.append((x_pos(k), y_pos(val * 100)))
+        if len(f1_pts) >= 2:
+            points = " ".join(f"{x:.1f},{y:.1f}" for x, y in f1_pts)
+            svg.append(
+                f'  <polyline points="{points}" fill="none" stroke="{color}" '
+                f'stroke-width="2" stroke-dasharray="6,4" />\n'
+            )
+        for x, y in f1_pts:
+            svg.append(f'  <rect x="{x - 3:.1f}" y="{y - 3:.1f}" width="6" height="6" fill="{color}" />\n')
+
+    # Legend
+    ly = height - 38
+    lx = ml + 10
+    for i, arm in enumerate(["targeted", "random", "placebo"]):
+        color = _ARM_COLORS[arm]
+        label = _ARM_LABELS[arm]
+        ox = lx + i * 160
+        svg.append(
+            f'  <line x1="{ox}" y1="{ly}" x2="{ox + 20}" y2="{ly}" stroke="{color}" stroke-width="2" />\n'
+            f'  <circle cx="{ox + 10}" cy="{ly}" r="3" fill="{color}" />\n'
+            f'  <text x="{ox + 26}" y="{ly + 4}" font-size="11" fill="#374151">{label} R</text>\n'
+        )
+        svg.append(
+            f'  <line x1="{ox}" y1="{ly + 14}" x2="{ox + 20}" y2="{ly + 14}" '
+            f'stroke="{color}" stroke-width="2" stroke-dasharray="6,4" />\n'
+            f'  <rect x="{ox + 7}" y="{ly + 11}" width="6" height="6" fill="{color}" />\n'
+            f'  <text x="{ox + 26}" y="{ly + 18}" font-size="11" fill="#374151">{label} +rel F1</text>\n'
+        )
+    svg.append("</svg>\n")
+    out_path.write_text("".join(svg), encoding="utf-8")
+    run_ids = ", ".join(_K_SWEEP_RUNS.values())
+    print(f"Generated {out_path} from {run_ids}")
+
+
+def render_fig6_cost_per_recovered(sweeps: dict[str, dict[str, Any]], out_path: Path) -> None:
+    """Figure 6: Tokens per recovered triple vs k per retry arm."""
+    if not sweeps:
+        return
+
+    width, height = 560, 360
+    ml, mr, mt, mb = 90, 30, 50, 55
+    cw = width - ml - mr
+    ch = height - mt - mb
+
+    ks = [1, 2, 3]  # k=0 has no recovered triples, skip
+    all_vals: list[float] = []
+    for _arm, data in sweeps.items():
+        for k in ks:
+            entry = data["sweep"].get(str(k), {})
+            tpr = entry.get("tokens_per_recovered")
+            if tpr is not None:
+                all_vals.append(tpr)
+
+    if not all_vals:
+        return
+
+    y_max = max(all_vals) * 1.15
+
+    def x_pos(k: int) -> float:
+        return ml + ((k - 1) / 2) * cw
+
+    def y_pos(v: float) -> float:
+        return mt + ch - (v / y_max) * ch
+
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="system-ui, -apple-system, sans-serif">\n'
+        f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
+        f'  <text x="{width / 2}" y="28" font-size="14" font-weight="bold" '
+        f'text-anchor="middle" fill="#111827">'
+        f"Figure 6: Cost per Recovered Triple vs k</text>\n"
+    ]
+
+    # Axes
+    svg.append(
+        f'  <line x1="{ml}" y1="{mt + ch}" x2="{ml + cw}"'
+        f' y2="{mt + ch}" stroke="#9ca3af" stroke-width="1.5" />\n'
+        f'  <line x1="{ml}" y1="{mt}" x2="{ml}"'
+        f' y2="{mt + ch}" stroke="#9ca3af" stroke-width="1.5" />\n'
+    )
+    svg.append(
+        f'  <text x="16" y="{mt + ch / 2}" font-size="11"'
+        f' fill="#4b5563" text-anchor="middle"'
+        f' transform="rotate(-90,16,{mt + ch / 2})">'
+        f"tokens / recovered triple</text>\n"
+    )
+    svg.append(
+        f'  <text x="{ml + cw / 2}" y="{height - 8}" font-size="12" fill="#4b5563" '
+        f'text-anchor="middle">Retry budget k</text>\n'
+    )
+    # Y ticks
+    step = max(1, int(y_max / 6))
+    step = round(step / 1000) * 1000 or 1000
+    for val in range(0, int(y_max) + step, step):
+        if val > y_max:
+            break
+        y = y_pos(val)
+        svg.append(
+            f'  <text x="{ml - 8}" y="{y + 4}" font-size="10"'
+            f' text-anchor="end" fill="#4b5563">{val:,}</text>\n'
+            f'  <line x1="{ml}" y1="{y}" x2="{ml + cw}" y2="{y}"'
+            f' stroke="#e5e7eb" stroke-dasharray="3,3" />\n'
+        )
+    # X ticks
+    for k in ks:
+        xp = x_pos(k)
+        svg.append(
+            f'  <text x="{xp}" y="{mt + ch + 18}" font-size="12"'
+            f' text-anchor="middle" fill="#4b5563">{k}</text>\n'
+        )
+
+    # Plot lines per arm
+    for arm, data in sweeps.items():
+        color = _ARM_COLORS[arm]
+        pts: list[tuple[float, float]] = []
+        for k in ks:
+            entry = data["sweep"].get(str(k), {})
+            tpr = entry.get("tokens_per_recovered")
+            if tpr is not None:
+                pts.append((x_pos(k), y_pos(tpr)))
+        if len(pts) >= 2:
+            points = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+            svg.append(f'  <polyline points="{points}" fill="none" stroke="{color}" stroke-width="2.5" />\n')
+        for x, y in pts:
+            svg.append(f'  <circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{color}" />\n')
+
+    # Legend
+    ly = mt + 15
+    for i, arm in enumerate(["targeted", "random", "placebo"]):
+        color = _ARM_COLORS[arm]
+        label = _ARM_LABELS[arm]
+        ox = ml + cw - 140
+        oy = ly + i * 18
+        svg.append(
+            f'  <line x1="{ox}" y1="{oy}" x2="{ox + 18}" y2="{oy}" '
+            f'stroke="{color}" stroke-width="2.5" />\n'
+            f'  <circle cx="{ox + 9}" cy="{oy}" r="3" fill="{color}" />\n'
+            f'  <text x="{ox + 24}" y="{oy + 4}" font-size="11" fill="#374151">{label}</text>\n'
+        )
+    svg.append("</svg>\n")
+    out_path.write_text("".join(svg), encoding="utf-8")
+    run_ids = ", ".join(_K_SWEEP_RUNS.values())
+    print(f"Generated {out_path} from {run_ids}")
+
+
+def render_fig1_architecture(out_path: Path) -> None:
+    """Figure 1: VeriKG system architecture — static diagram, no run data needed."""
+    width, height = 720, 420
+    box_w, box_h = 90, 40
+    gap = 20
+
+    # Colours
+    fill_main = "#eff6ff"
+    fill_retry = "#fef3c7"
+    stroke_main = "#2563eb"
+    stroke_retry = "#d97706"
+    arrow_color = "#6b7280"
+    text_color = "#111827"
+
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="system-ui, -apple-system, sans-serif">\n'
+        f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
+        f'  <text x="{width / 2}" y="28" font-size="14" font-weight="bold" '
+        f'text-anchor="middle" fill="{text_color}">Figure 1: VeriKG Architecture</text>\n'
+    ]
+
+    # Define the arrow marker
+    svg.append(
+        "  <defs>\n"
+        '    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">\n'
+        f'      <polygon points="0 0, 8 3, 0 6" fill="{arrow_color}" />\n'
+        "    </marker>\n"
+        "  </defs>\n"
+    )
+
+    # Pipeline boxes in a row
+    stages = ["Ingest", "Extract", "Detect", "Verify", "Graph"]
+    y_main = 100
+    positions: dict[str, tuple[float, float]] = {}
+    for i, stage in enumerate(stages):
+        x = 60 + i * (box_w + gap + 20)
+        positions[stage] = (x, y_main)
+        svg.append(
+            f'  <rect x="{x}" y="{y_main}" width="{box_w}" height="{box_h}" rx="6" '
+            f'fill="{fill_main}" stroke="{stroke_main}" stroke-width="1.5" />\n'
+            f'  <text x="{x + box_w / 2}" y="{y_main + box_h / 2 + 5}" font-size="12" '
+            f'font-weight="600" text-anchor="middle" fill="{text_color}">{stage}</text>\n'
+        )
+        # Arrow to next
+        if i < len(stages) - 1:
+            ax = x + box_w
+            svg.append(
+                f'  <line x1="{ax + 3}" y1="{y_main + box_h / 2}"'
+                f' x2="{ax + gap + 15}" y2="{y_main + box_h / 2}"'
+                f' stroke="{arrow_color}" stroke-width="1.5"'
+                f' marker-end="url(#arrowhead)" />\n'
+            )
+
+    # Retry loop: a box below "Verify" with feedback arrows
+    retry_x = positions["Verify"][0] - 30
+    retry_y = y_main + box_h + 70
+    retry_w = box_w + 60
+    retry_h = 120
+
+    svg.append(
+        f'  <rect x="{retry_x}" y="{retry_y}" width="{retry_w}" height="{retry_h}" rx="8" '
+        f'fill="{fill_retry}" stroke="{stroke_retry}" stroke-width="1.5" stroke-dasharray="5,3" />\n'
+        f'  <text x="{retry_x + retry_w / 2}" y="{retry_y + 20}" font-size="12" '
+        f'font-weight="bold" text-anchor="middle" fill="{text_color}">Retry Loop</text>\n'
+    )
+
+    # Three arms inside the retry box
+    arms_data = [("Targeted", "#2563eb"), ("Placebo", "#d97706"), ("Random", "#059669")]
+    arm_y = retry_y + 35
+    for i, (arm_name, arm_color) in enumerate(arms_data):
+        arm_x = retry_x + 12 + i * (retry_w // 3)
+        svg.append(
+            f'  <rect x="{arm_x}" y="{arm_y}" width="{retry_w // 3 - 8}" height="28" rx="4" '
+            f'fill="#ffffff" stroke="{arm_color}" stroke-width="1.2" />\n'
+            f'  <text x="{arm_x + (retry_w // 3 - 8) / 2}" y="{arm_y + 18}" font-size="10" '
+            f'text-anchor="middle" fill="{arm_color}">{arm_name}</text>\n'
+        )
+
+    # Arrow: Verify -> Retry (rejected)
+    vx, vy = positions["Verify"]
+    svg.append(
+        f'  <line x1="{vx + box_w / 2}" y1="{vy + box_h}"'
+        f' x2="{retry_x + retry_w / 2}" y2="{retry_y}"'
+        f' stroke="{stroke_retry}" stroke-width="1.5"'
+        f' marker-end="url(#arrowhead)" />\n'
+        f'  <text x="{vx + box_w / 2 + 10}" y="{vy + box_h + 30}"'
+        f' font-size="10" fill="#92400e">rejected</text>\n'
+    )
+
+    # Arrow: Retry -> Extract (re-extract)
+    ex, ey = positions["Extract"]
+    svg.append(
+        f'  <path d="M {retry_x},{retry_y + retry_h / 2} '
+        f"C {retry_x - 60},{retry_y + retry_h / 2} "
+        f'{ex - 30},{ey + box_h + 40} {ex + box_w / 2},{ey + box_h}" '
+        f'fill="none" stroke="{stroke_retry}" stroke-width="1.5" stroke-dasharray="5,3" '
+        f'marker-end="url(#arrowhead)" />\n'
+        f'  <text x="{ex - 30}" y="{ey + box_h + 55}" font-size="10" fill="#92400e">re-extract</text>\n'
+    )
+
+    # Four terminations below retry box
+    terms = ["Accepted", "Budget\nexhausted", "No change", "Oscillation"]
+    term_y = retry_y + retry_h + 30
+    for i, term in enumerate(terms):
+        tx = retry_x - 20 + i * (retry_w + 40) // 4
+        lines = term.split("\n")
+        svg.append(
+            f'  <rect x="{tx}" y="{term_y}" width="{(retry_w + 40) // 4 - 8}" height="32" rx="4" '
+            f'fill="#f3f4f6" stroke="#9ca3af" stroke-width="1" />\n'
+        )
+        if len(lines) == 1:
+            svg.append(
+                f'  <text x="{tx + (retry_w + 40) // 8 - 4}" y="{term_y + 20}" font-size="9" '
+                f'text-anchor="middle" fill="#4b5563">{lines[0]}</text>\n'
+            )
+        else:
+            svg.append(
+                f'  <text x="{tx + (retry_w + 40) // 8 - 4}" y="{term_y + 14}" font-size="9" '
+                f'text-anchor="middle" fill="#4b5563">{lines[0]}</text>\n'
+                f'  <text x="{tx + (retry_w + 40) // 8 - 4}" y="{term_y + 26}" font-size="9" '
+                f'text-anchor="middle" fill="#4b5563">{lines[1]}</text>\n'
+            )
+
+    svg.append("</svg>\n")
+    out_path.write_text("".join(svg), encoding="utf-8")
+    print(f"Generated {out_path}")
+
+
 def main() -> None:
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     runs = load_runs()
@@ -206,6 +615,14 @@ def main() -> None:
 
     render_fig2_precision_recall(runs, FIGURES_DIR / "fig2_precision_recall.svg")
     render_fig5_failure_reasons(runs, FIGURES_DIR / "fig5_failure_reasons.svg")
+
+    # k-sweep figures (need k_sweep.json; generated by scripts/score_k_sweep.py)
+    sweeps = _load_k_sweeps()
+    render_fig3_retry_efficiency(sweeps, FIGURES_DIR / "fig3_retry_efficiency.svg")
+    render_fig6_cost_per_recovered(sweeps, FIGURES_DIR / "fig6_cost_per_recovered.svg")
+
+    # Architecture diagram (static, no run data)
+    render_fig1_architecture(FIGURES_DIR / "fig1_architecture.svg")
 
 
 if __name__ == "__main__":

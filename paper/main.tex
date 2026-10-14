@@ -1,0 +1,1424 @@
+% main.tex — VeriKG IEEE conference paper
+%
+% BUILD INSTRUCTIONS
+% ------------------
+%   pdflatex main
+%   bibtex   main
+%   pdflatex main
+%   pdflatex main
+%
+% Requires: IEEEtran.cls (CTAN / IEEE), booktabs, amsmath, graphicx,
+%           hyperref, xcolor, url.
+% Tables live in paper/tables/*.tex and are pulled with \InputIfFileExists
+% so the document compiles even before those files exist.
+
+\documentclass[conference]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{balance}
+
+% IfFileExists already in LaTeX kernel; load it for figures
+\makeatletter
+\providecommand{\InputIfFileExists}[3]{%
+  \IfFileExists{#1}{\input{#1}}{#3}}
+\makeatother
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue,
+}
+
+\begin{document}
+
+\title{VeriKG: When Does Reason-Coded Retry Help\\LLM Knowledge-Graph Extraction?\\A Controlled Study on BioRED}
+
+\author{
+  \IEEEauthorblockN{Aditya Patil, Prathmesh Vishwakarma, Priyansh Gaur,\\
+  Sakshant Salke, Sanket Kolhe}
+  \IEEEauthorblockA{Department of AI \& ML Engineering\\
+  Academic Year 2026--27, Semester~5}
+}
+
+\maketitle
+
+% =========================================================================
+\begin{abstract}
+% Sources: runs/run_2026_09_21_46af21, run_2026_09_23_8ef2d8,
+% run_2026_09_23_3ba913 (t=0); run_2026_09_21_ce3aba, run_2026_09_21_842e0b
+% (t=0.5): results.json, chains.jsonl, vsh.json (gold match, typed
+% recoveries); runs/detector_eval.json.
+Large language models (LLMs) can extract relation triples from
+biomedical abstracts, and a schema verifier can reject triples that
+break its rules.
+We ask when telling the model why a triple was rejected helps it repair
+the triple.
+On 100 BioRED dev abstracts, gpt-oss-120b produced 321 triples and the
+verifier rejected~27.
+At a matched budget of three retries, a targeted prompt that names the
+failure reason and resampling of the original request each got 20 of
+the 27 accepted; a placebo that says only ``rejected'' got~5.
+They fix different failures.
+Targeted retry does better when the reason names the fix (unknown
+relation: 17/17 vs.\ 13/17); resampling does better when the triple or
+its evidence must change (type violation: 7/10 vs.\ 3/10; unsupported
+span, at a stricter detector threshold: 27/68 vs.\ 15/68).
+Targeted retry spends fewer tokens per repair (2.0K vs.\ 5.5K; 7.3K
+vs.\ 10.0K at the stricter threshold), but there resampling repairs
+more (42 vs.\ 29 of~88).
+Passing the checks is not the same as being right.
+Only 3 of the 20 targeted repairs match a BioRED relation (exact match;
+first-try triples: 40\%), and 14 keep a blank entity type the verifier
+never tests; requiring both types leaves 6 targeted and 11 resampled
+repairs.
+The zero-shot NLI detector ranks first-try triples no better than
+chance against BioRED gold (AUROC 0.48, 95\% CI [0.40, 0.55]); a
+fine-tuned PubMedBERT detector reaches 0.63 in offline rescoring.
+All results are on the dev split; the frozen test split has not been
+run.
+\end{abstract}
+
+\begin{IEEEkeywords}
+knowledge graph construction, hallucination detection, LLM verification,
+iterative refinement, biomedical NLP
+\end{IEEEkeywords}
+
+% =========================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Knowledge graphs support question answering and literature triage in
+biomedicine.
+Curating them by hand is slow, and recent work has tested LLMs as
+triple extractors~\cite{zhu2024llmkg}.
+The extractions are fast but not reliable.
+Some triples are not supported by the source text; others use entity
+types or relation names outside the target schema.
+
+Two kinds of check catch some of these failures.
+A \emph{groundedness detector} scores whether a cited evidence span
+supports a triple; GraphEval~\cite{sansford2024grapheval} does this
+with an off-the-shelf NLI model.
+A \emph{schema verifier} checks entity types and relation names against
+a schema.
+In a filtering pipeline, a triple that fails either check is dropped.
+But a triple can fail because it was fabricated, or only because the
+model phrased a real relation outside the schema, and dropping treats
+both cases alike.
+The alternative is to send the failure back to the model and ask for a
+repair.
+Feeding external feedback back to an LLM is not new
+(Section~\ref{sec:related}); our question is narrower: on real
+extraction failures, does a typed failure reason help more than simply
+asking again at the same budget, and for which failures?
+
+Huang et al.~\cite{huang2024selfcorrect} found that, on reasoning
+benchmarks, an LLM revising its own answer without external feedback
+did not improve and often got worse, and that some earlier gains relied
+on oracle labels to decide when to stop.
+This motivates two design rules.
+First, the feedback must come from an \emph{external} check, not from
+the model's own second thoughts.
+Second, the loop must never see the ground-truth labels.
+
+VeriKG is a closed loop built on these rules.
+When a triple fails a check, the system sends the failure reason back
+to the extractor and asks it to fix the triple, up to a budget of $k$
+retries.
+The model may also withdraw the triple, so it is not forced to produce
+a schema-valid replacement.
+
+We compare three retry arms at matched budget on
+BioRED~\cite{luo2022biored} (100~dev abstracts, 321 first-try triples):
+targeted (the violated constraint in plain words plus a
+reason-specific repair hint), random (the original request resampled at
+temperature~0.7), and placebo (the same retry prompt with the reason
+and the hint removed, so it says only ``rejected'').
+Targeted and placebo share the passage, the rejected triple, the output
+format and a withdraw option.
+The comparison therefore credits the reason and the hint together; it
+does not separate the two.
+
+The stake on this corpus is small, and we say so up front.
+At the default detector threshold the checks reject 27 of the 321
+first-try triples, and dropping them lowers exact-match pair recall by
+only 0.4~points (10.5\% to 10.1\%).
+Even if retry fixed every missed gold relation whose two entities the
+kept triples already mention, recall would rise from 10.4\% to at most
+14.0\% (Section~\ref{sec:recall-decomp}).
+We therefore treat the loop as a diagnostic question---which failures a
+reason can fix, and at what cost---and see its intended use as triage
+for a human curator: a repaired triple is a candidate to review, not a
+fact to load.
+All experiments use a free-tier LLM, cost zero rupees, and report cost
+in both tokens and calls.
+
+We make four contributions:
+\begin{enumerate}
+  \item A matched-budget comparison of three retry arms on 27 real
+        verifier failures.
+        The targeted prompt and resampling each get 20 of~27 rejected
+        triples accepted by this verifier; the placebo gets~5.
+        The arms fix different failures: targeted retry leads when the
+        reason names the fix (unknown relation), resampling leads when
+        the triple or its evidence must change (type violation;
+        unsupported span).
+        At temperature~0 targeted retry spends fewer tokens per accepted
+        repair (2.0K vs.\ 5.5K); at a stricter detector threshold
+        resampling repairs more (42 vs.\ 29 of~88) at a higher token
+        cost per repair.
+  \item Evidence that acceptance by this verifier is not correctness.
+        Few repairs match a BioRED relation, and many keep a blank
+        entity type, which the verifier accepts without a type check.
+        When both types are required, the targeted lead on unknown
+        relations disappears (6 vs.\ 7 accepted).
+  \item A negative result for one detector setting.
+        The zero-shot NLI detector (DeBERTa-v3-base-mnli-fever-anli, one
+        hypothesis template) ranks first-try triples no better than
+        chance against BioRED gold on this corpus (AUROC 0.48), and no
+        threshold above zero raises F1.
+        A PubMedBERT detector fine-tuned on BioRED train pairs ranks
+        better in offline rescoring (AUROC 0.63).
+  \item A zero-cost setup with two controls (random and placebo) and a
+        content-addressed response cache, from which every number in
+        this paper can be rescored.
+\end{enumerate}
+
+% =========================================================================
+\section{Related Work}
+\label{sec:related}
+% STAND-IN — assigned to Sakshant; drafted from docs/LITERATURE.md
+
+Zhu et al.~\cite{zhu2024llmkg} evaluate GPT-4 on eight datasets and
+conclude that LLMs are better suited as inference assistants than as
+few-shot information extractors, with relational ambiguity and complex
+sentences as the primary failure modes.
+
+\textbf{Hallucination detection.}
+LUCID~\cite{zhu2026lucid} detects hallucinations in LLM-based
+knowledge-graph \emph{reasoning}, where a model answers using retrieved
+graph facts.
+It combines LLM attention scores, graph semantics and GNN-based
+structural features, and beats 15~baselines across nine datasets.
+Its setting differs from ours (we extract triples from text), and its
+output is a verdict, not a repair.
+GraphEval~\cite{sansford2024grapheval} extracts a knowledge graph from
+an LLM response and feeds the triples to an off-the-shelf NLI model,
+improving balanced accuracy by 6.2~points on average across three
+benchmarks.
+The same paper also explores using the graph structure to correct the
+hallucinations it finds, a method it calls GraphCorrect.
+Our detector uses the same NLI-over-triples signal.
+Our loop differs in where the repair signal comes from: a typed
+verifier reason sent back to the extractor, compared against matched
+controls.
+
+\textbf{Self-correction and tool-grounded feedback.}
+Self-Refine~\cite{madaan2023selfrefine} has a single model generate,
+critique and revise its own output with no external signal.
+Huang et al.~\cite{huang2024selfcorrect} found that, on reasoning
+benchmarks, this intrinsic loop did not improve and often degraded
+performance, and that some reported gains came from using oracle labels
+to decide when to stop.
+CRITIC~\cite{gou2024critic} grounds the critique in external tools such
+as search engines and code interpreters.
+VeriKG belongs to the same family---external feedback from a
+tool---but its feedback is one of eight fixed reason codes from a typed
+taxonomy, each with its own retry prompt.
+
+\textbf{Positioning.}
+External feedback for repair is not new, and we do not claim a new kind
+of loop.
+What we add is a controlled measurement on real extraction failures.
+Typed reasons let us break yield down by failure kind.
+Two matched controls---resampling at the same budget, and a placebo
+that names no reason---separate the reason-plus-hint from extra budget
+and from the bare fact of rejection.
+They do not separate the stated reason from the repair hint sent with
+it (for an unknown relation, the hint lists the allowed relations);
+that finer split needs a reason-only arm, which we have not run.
+
+\textbf{The BioRED corpus.}
+Luo et al.~\cite{luo2022biored} released 600~PubMed abstracts with
+document-level relation annotations across six biomedical entity
+types.
+Their trained system scores 47.7\%~F1 on novel relations, so the task
+is hard even for supervised models.
+
+% =========================================================================
+\section{Problem Formulation}
+\label{sec:problem}
+
+Let $D$ be a set of biomedical passages and $\mathcal{O}$ a target
+schema (the T-Box, i.e.\ the class-and-relation vocabulary of an
+ontology) that defines allowed entity types $\mathcal{T}$ and
+relations $\mathcal{R}$ with typed domain and range constraints.
+An extractor $E$ maps each passage $d \in D$ to a set of candidate
+triples $C_d = \{(s_i, r_i, o_i, q_i)\}$, where $s_i$ and $o_i$ are
+typed entities, $r_i \in \mathcal{R}$ is a relation, and $q_i$ is the
+verbatim evidence span the extractor cites.
+
+A \emph{grounded} triple is one whose evidence span entails the stated
+relation.
+A \emph{schema-valid} triple satisfies every constraint in $\mathcal{O}$.
+These are independent axes: a triple can be grounded but schema-invalid
+(e.g., a correct fact with an out-of-vocabulary relation name), or
+schema-valid but ungrounded.
+
+Standard pipelines apply a filter $f\colon C_d \to \{0,1\}$ and keep
+only passing triples.
+VeriKG replaces $f$ with a loop.
+When a triple fails, the judge emits a failure reason
+$\rho \in \{\texttt{NO\_SPAN\_SUPPORT},\;\texttt{RELATION\_UNKNOWN},\;
+\ldots\}$ (eight codes total; Table~\ref{tab:reasons}).
+The controller re-queries $E$ with $(d, c_i, \rho)$ and judges the
+result, repeating up to $k$ times.
+The loop terminates on the first of: acceptance, withdrawal (the model
+returns an empty answer), budget exhaustion, no-change (the model
+returns an equivalent triple), oscillation (a previously seen failed
+state recurs), or a duplicate request (the next request would repeat
+one already sent).
+On termination without acceptance, the triple is discarded.
+
+The controller never sees the ground-truth labels (the BioRED gold
+annotations).
+Only the scoring step reads them.
+This separation is enforced by an automated test in CI.
+
+% =========================================================================
+\section{Method}
+\label{sec:method}
+
+\subsection{Extraction}
+\label{sec:extract}
+% STAND-IN — assigned to Aditya; drafted from prompts/extract.v2.md and configs/base.yaml
+
+The extractor is an LLM agent backed by Groq's \texttt{openai/gpt-oss-120b}
+(free tier, temperature~0, \texttt{thinking\_level=low}).
+It receives a biomedical abstract and returns a JSON array of triples,
+each carrying the verbatim evidence span.
+
+The prompt (v2) instructs the model to write the shortest entity name
+as it appears in the passage, choose from a preferred list of ten entity
+types (Chemical, Drug, Disease, Gene, Protein, Variant, Organism,
+CellLine, Anatomy, Procedure) and ten relations (\emph{treats, causes,
+prevents, inhibits, activates, increases, decreases, interacts\_with,
+associated\_with, biomarker\_of}), and omit any relation it is unsure
+about.
+If no relation exists, the model must return an empty list.
+Prompt~v2 nearly doubled exact-match precision over v1 (37.6\% vs.\
+20.8\%; \texttt{run\_2026\_09\_21\_dc7bbb} vs.\
+\texttt{run\_2026\_09\_17\_567a53}).
+
+Every triple must carry a \texttt{span\_text} field: the exact sentence
+or clause from the passage that states the relation, copied character
+for character.
+Triples without a resolvable span are rejected at parse time.
+Span offsets are computed by fuzzy re-anchoring (floor~0.9), not
+requested from the model, because models miscount characters.
+
+\subsection{Hallucination Detector}
+\label{sec:detector}
+% STAND-IN — assigned to Prathmesh; drafted from configs/base.yaml, LITERATURE.md
+
+The detector frames groundedness as natural language inference (NLI).
+The evidence span is the premise; a linearised triple
+(``\emph{subject relation object}'') is the hypothesis.
+The model is DeBERTa-v3-base fine-tuned on MultiNLI, FEVER-NLI and
+ANLI (763{,}913 pairs)~\cite{laurer2022deberta}.
+FEVER's evidence-versus-claim structure matches our task
+shape~\cite{thorne2018fever}.
+
+The detector outputs $P(\text{entailment})$.
+A triple passes when this score exceeds a configurable threshold~$t$.
+On the dev split, a grid sweep over~$t$
+(\texttt{scripts/tune\_nli\_threshold.py}, on
+\texttt{run\_2026\_09\_21\_46af21}) found no threshold above~0 that
+raises F1 (Section~\ref{sec:detector-result}).
+We therefore run at $t{=}0.0$, at which the detector scores every
+triple but rejects none.
+At $t{=}0.0$ the detector is inert: rows~A0 and~A1 in the ablation
+ladder are identical.
+Because $t$ was chosen on dev, the dev numbers are not a held-out
+estimate.
+
+\textbf{Fine-tuned backend.}
+We also fine-tune two encoders as 3-way NLI classifiers: the same
+DeBERTa model, and PubMedBERT
+(\texttt{microsoft/BiomedNLP-BiomedBERT-base-uncased-abstract-fulltext}).
+% Source: data/detector/manifest.json (counts.train)
+Training pairs come from BioRED \emph{train} gold only: 16{,}440 pairs,
+of which 5{,}511 are entailments.
+A gold relation whose two entities share a sentence is an entailment.
+A neutral pair is two entities with no gold relation, or an entailment
+with one entity swapped.
+A contradiction flips an entailment's polarity.
+The labels are distant: BioRED annotates relations per abstract, so the
+sentence may not state the relation.
+Each model trains for 3~epochs with 3~seeds on one free-tier GPU.
+The checkpoint, the seed and the threshold are all chosen on 50
+held-out train passages, never on dev.
+These detectors rescore the dev triples offline
+(Section~\ref{sec:detector-result}); every pipeline run in this paper
+uses the zero-shot detector.
+
+\subsection{Schema Verifier}
+\label{sec:verifier}
+% STAND-IN — assigned to Priyansh; drafted from configs/constraints/biored.v1.yaml
+
+The verifier checks each triple against a constraint file
+(\texttt{biored.v1.yaml}) of custom YAML rules modelled on SHACL's
+target-class, path and class constraints.
+It is not a SHACL engine: it implements only domain and range checks
+for each of the ten relations over the ten entity types, and has no
+minimum-count rule.
+For example, \emph{treats} requires a subject of type Drug, Chemical
+or Procedure and an object of type Disease.
+The extraction prompt allows a blank (null) entity type; a blank type
+skips the type checks for its own side, so a triple whose types are
+both blank is checked only for its relation name.
+Section~\ref{sec:gaming} measures how often accepted repairs rely on
+this.
+
+The taxonomy has eight reason codes, each with its own retry prompt.
+The verifier can emit four of them: \texttt{ENTITY\_TYPE\_INVALID},
+\texttt{RELATION\_UNKNOWN}, \texttt{DOMAIN\_VIOLATION} and
+\texttt{RANGE\_VIOLATION}.
+The detector emits \texttt{NO\_SPAN\_SUPPORT}; the remaining three
+(\texttt{SPAN\_UNRESOLVABLE}, \texttt{CARDINALITY\_VIOLATION},
+\texttt{MALFORMED}) cover span anchoring, cardinality and parse
+failures.
+In the $t{=}0$ dev runs, only two verifier codes fired:
+\texttt{RELATION\_UNKNOWN} (17~failures) and
+\texttt{RANGE\_VIOLATION} (10~failures), totalling~27.
+
+The verifier and the extraction prompt share one vocabulary, enforced
+by a unit test.
+An earlier version (\texttt{umls.v1.yaml}) shared almost none of the
+prompt's vocabulary, causing 92\% of triples to be wrongly rejected.
+This was found and fixed before any number reached a report.
+
+\subsection{Retry Controller}
+\label{sec:retry}
+
+When a triple is rejected, the retry controller opens a \emph{chain}
+for that triple and re-queries the extractor up to $k{=}3$ times.
+Three arms share this controller, differing only in the retry request:
+
+\begin{itemize}
+  \item \textbf{Targeted} (A4): the prompt names the passage, the
+        rejected triple, the specific violated constraint in plain
+        language (from \texttt{Verdict.detail}), reason-specific fixing
+        guidance, the extraction schema and an explicit escape hatch
+        (\texttt{\{"triples":[]\}}).
+        Each reason code has its own prompt file
+        (\texttt{prompts/retry/<code>.v1.md}).
+  \item \textbf{Random} (A4-random): no feedback.  The original
+        extraction request is reissued with a distinct seed and
+        temperature~0.7.
+        At temperature~0 behind a response cache, blind resampling
+        without a temperature raise would be degenerate.
+  \item \textbf{Placebo} (A4-placebo): the prompt shows the passage and
+        the rejected triple and states only ``This triple was rejected.''
+        No reason, no guidance.
+        The output format and the escape hatch are the same as in the
+        targeted prompts, so targeted and placebo differ only in the
+        stated reason and the repair hint.
+\end{itemize}
+
+A retry answer may hold several triples; a random resample usually
+re-extracts the whole abstract.
+The same rule picks the repair in every arm: a proposal qualifies when
+its evidence span overlaps the rejected triple's span or it shares a
+subject, relation or object string with it; the proposal with the most
+overlapping characters, then the most shared strings, wins (first on
+ties).
+Proposals already accepted or already emitted for this passage are
+skipped, so a resample cannot re-count a triple that the first attempt
+already got right.
+
+We include the escape hatch because, without a way to decline, a model
+told which constraint it broke may invent a triple that satisfies it.
+We did not run a targeted arm without the escape hatch, so we cannot
+say how much it matters; in the $t{=}0$ targeted run the model used it
+twice.
+
+A chain terminates on the first of six conditions: the triple passes
+both judges (accepted); the model returns a well-formed empty answer
+(withdrawn); the budget is exhausted; the model returns an equivalent
+triple (no-change); the model returns a previously seen failed state
+(oscillation); or the next request would be byte-identical to one the
+chain already sent (duplicate request).
+The last case arises at temperature~0, where a repeated request would
+return the same cached answer.
+On termination without acceptance the triple is discarded.
+
+All three arms handle \emph{format} failures identically: a malformed
+response at any attempt triggers the shared format-repair prompt
+(\texttt{malformed.v1.md}), which spends one unit of the same budget.
+No format repair fired in any run reported here
+(\texttt{n\_format\_repairs}${}=0$), so the arms differ only on content
+failures.
+
+The controller never reads the ground-truth labels.
+Only the scoring step accesses them.
+
+% =========================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+% STAND-IN — assigned to Sakshant; drafted from docs/DATA_CARD.md and docs/VERIKG_EXPLAINED.md
+
+\subsection{Corpus}
+
+We use BioRED~\cite{luo2022biored}: 600~PubMed abstracts with
+document-level relation annotations over six entity types
+(gene/protein, disease, chemical, sequence variant, species and cell
+line).
+Splits follow BioRED's own partition: train~400, dev~100, test~100
+(one passage per abstract; mean 1{,}668 characters).
+The dev split contains 1{,}162 reference relations (about
+11.6~per abstract); one relates an entity to itself and is excluded,
+leaving 1{,}161 for scoring.
+All tuning and all numbers reported in this paper use the dev split
+only.
+
+\textbf{Frozen settings and the test split.}
+Before any test-split run we froze: the extraction prompt
+(\texttt{extract.v2.md}), the constraint file (\texttt{biored.v1.yaml}),
+the detector threshold ($t{=}0.0$), the retry budget ($k{=}3$), the
+retry prompts (\texttt{v1}), and the random arm's temperature (0.7) and
+seed base (20260901).
+The pre-specified test analyses are the tables of
+Section~\ref{sec:results} plus the paired comparisons of
+Section~\ref{sec:repair}, the per-reason split, the
+type-required rescoring and the gold match of recoveries.
+The test split may be touched at most twice; it has not been run, and
+every number below is a dev number.
+
+\subsection{Systems Compared}
+
+We report seven system configurations, built by turning components on
+one at a time (the \emph{ablation ladder}):
+
+\begin{itemize}
+  \item \textbf{A0} (= B0 baseline): extraction only.
+  \item \textbf{A1}: A0 + hallucination detector.
+  \item \textbf{A2}: A0 + schema verifier.
+  \item \textbf{A3}: A0 + both judges, no retry.
+  \item \textbf{A4} (targeted): full VeriKG loop.
+  \item \textbf{A4-random}: matched-budget resampling control.
+  \item \textbf{A4-placebo}: told only ``rejected''.
+\end{itemize}
+
+A0--A3 are reconstructed offline from one judged run's attempt-0
+verdicts (\texttt{run\_2026\_09\_21\_46af21}, \texttt{ablations.json}),
+so they cost no additional model calls.
+Only A4 and its controls required the model.
+
+\subsection{Evaluation}
+
+\textbf{Matching a triple to gold.}
+A triple's subject or object matches a BioRED entity when its
+normalised string equals the normalised form of any of that entity's
+mention strings in the same passage.
+The \emph{exact} matcher normalises by case-folding, collapsing
+whitespace and stripping edge punctuation and quotes.
+The \emph{contains} matcher also accepts a mention of at least three
+characters that occurs inside the term as a whole-word phrase (so
+``phenylephrine-induced hypertension'' hits \emph{hypertension}); it is
+lenient by design and serves as an upper bound next to exact.
+A triple matches a gold relation when its subject and object match the
+relation's two entities, in either order.
+The matchers compare strings only and ignore entity types, so our ten
+types need no mapping to BioRED's six.
+
+\textbf{Metrics.}
+Precision is \emph{pair precision}: of the distinct (subject, object)
+pairs the system keeps, pooled over all passages (a micro average), the
+share that match a gold relation.
+Two triples with the same pair count once.
+Recall is \emph{relation recall}: the share of the 1{,}161 gold
+relations matched by at least one kept triple.
+The \emph{+rel} matchers also require the relation to map to the gold
+relation's BioRED type (Table~\ref{tab:relmap}).
+The mapping was fixed from BioRED's type definitions before scoring;
+it checks the type, not which entity acts on which.
+No relation maps to Cotreatment, Comparison or Conversion, so +rel can
+never recall the 15 dev relations of those types (10~Cotreatment,
+5~Comparison).
+Bootstrap 95\% confidence intervals use 1{,}000 resamples over
+passages, seed~20260901.
+
+The direction of the matching bias is mixed.
+Either-order matching and the contains matcher make a match easier;
+string matching without synonyms makes it harder, because a correct
+triple that names an entity differently from every BioRED mention
+counts as wrong.
+We therefore report exact and contains side by side.
+
+\begin{table}[t]
+  \caption{How our ten relations map to BioRED relation types under
+           the +rel matchers.}
+  \label{tab:relmap}
+  \centering
+  \small
+  \begin{tabular}{@{}ll@{}}
+    \toprule
+    Our relations & BioRED type \\
+    \midrule
+    increases, activates, causes          & Positive\_Correlation \\
+    decreases, inhibits, prevents, treats & Negative\_Correlation \\
+    associated\_with, biomarker\_of       & Association \\
+    interacts\_with                       & Bind, Drug\_Interaction \\
+    (none)                                & Cotreatment, Comparison, Conversion \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Cost}
+
+All runs use a free-tier LLM (Groq \texttt{gpt-oss-120b}), so monetary
+cost is always zero.
+We report cost in two units: retry calls, and the input plus output
+tokens of those calls.
+Tokens are more reproducible than money: a reader in 2028 can check
+token counts, not a 2026~invoice.
+Output tokens include thinking tokens because the provider bills them
+as output.
+A retry counts as a call, with the tokens of the live call that first
+produced its answer, whether or not it was served from the cache.
+Calls per repair and tokens per repair can rank the arms differently,
+because a resampled answer re-extracts the whole abstract and is much
+longer than a single repaired triple.
+
+\subsection{Reproducibility}
+% STAND-IN — assigned to Sanket; drafted from configs/base.yaml
+
+Every extraction call uses temperature~0; only the random arm samples
+at~0.7.
+A content-addressed response cache
+(\texttt{sha256(model\_id + prompt + params)}) stores every answer, and
+is archived with each run bundle.
+Replaying a run from the cache reproduces its scoring exactly.
+It does not reproduce generation: a fresh call to the provider need
+not return the same text, and the hosted model may change or be
+retired.
+All runs used \texttt{openai/gpt-oss-120b} on Groq's free tier and
+were made between 17 and 23~September~2026.
+The A4-random run at detector threshold~0
+(\texttt{run\_2026\_09\_23\_8ef2d8}) made 1~live API call and 144~cache
+hits: its 100 first-try extractions are shared with the other arms, and
+44 of its 45 retries had already been sent, with the same seeds, by the
+random run at threshold~0.5 (\texttt{run\_2026\_09\_21\_842e0b}).
+
+% =========================================================================
+\section{Results}
+\label{sec:results}
+
+All numbers: dev split, 100~passages, prompt~v2, detector
+threshold~0.0.
+Each system is scored on the triples it actually keeps.
+$n{=}27$ first-try failures across all retry arms.
+
+\subsection{Ablation Ladder}
+
+Table~\ref{tab:ablation} shows all seven configurations.
+
+\begin{table}[t]
+  \centering
+  \caption{Ablation ladder on BioRED dev (100 passages, $n{=}321$
+  first-try triples, $n{=}27$ failures).
+  All intervals overlap; no arm is statistically distinguishable.
+  Source: \texttt{run\_2026\_09\_21\_46af21} (A0--A4 targeted),
+  \texttt{run\_2026\_09\_23\_8ef2d8} (A4-random),
+  \texttt{run\_2026\_09\_23\_3ba913} (A4-placebo).}
+  \label{tab:ablation}
+  \InputIfFileExists{tables/ablation.tex}{}{%
+  \begin{tabular}{@{}lrcccc@{}}
+    \toprule
+    Arm & Kept & Prec. & Rec. & F1 & +rel F1 \\
+    \midrule
+    A0 (= B0)         & 321 & 37.6 & 10.5 & 16.4 & 12.2 \\
+    A1 + detector      & 321 & 37.6 & 10.5 & 16.4 & 12.2 \\
+    A2 + verifier      & 294 & 39.7 & 10.1 & 16.1 & 12.4 \\
+    A3 + both          & 294 & 39.7 & 10.1 & 16.1 & 12.4 \\
+    \textbf{A4 targeted} & 314 & 38.1 & 10.4 & 16.4 & \textbf{12.7} \\
+    A4-random          & 314 & 38.1 & 10.4 & 16.4 & 12.6 \\
+    A4-placebo         & 299 & 39.4 & 10.2 & 16.3 & 12.6 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+Two rows deserve attention.
+A0 and A1 are identical to the decimal, as are A2 and A3.
+At its tuned threshold the detector rejects zero triples: it is an
+inert component.
+A4~targeted and A4-random differ by 0.1~points on a metric whose 95\%
+interval is ${\pm}4$~points.
+
+\subsection{Repair Mechanism}
+\label{sec:repair}
+
+The three retry arms face the same 27~failures with the same budget
+of~3 ($n{=}27$).
+Table~\ref{tab:repair} shows what they do with them.
+
+\begin{table}[t]
+  \centering
+  \caption{Repair outcomes for 27 first-try failures.
+  Counts, not a significance test ($n{=}27$).}
+  \label{tab:repair}
+  \InputIfFileExists{tables/repair.tex}{}{%
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    Arm & Recovered & Retries & Per failure & Per call \\
+    \midrule
+    Targeted   & \textbf{20 / 27} & 32  & 1.19 & \textbf{0.62} \\
+    Random     & 20 / 27          & 45  & 1.67 & 0.44 \\
+    Placebo    & 5 / 27           & 64  & 2.37 & 0.08 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+Targeted retry reaches the same 20~recoveries as random resampling in
+29\% fewer calls (32~vs.~45) and usually on the first retry
+(1.19~retries per failure vs.~1.67).
+The placebo arm recovers only 5 of~27.
+In 16 of~27 placebo chains the model repeats itself (no-change, 8) or
+exhausts its budget (8), and 5~more oscillate.
+
+Two claims follow, and the placebo arm is what separates them.
+First, a bare failure notice does not help: it traps the model.
+Second, the reason code converts that trap into a repair, and it is the
+cheapest route.
+Targeted retry does \emph{not} produce a better graph than resampling:
+the F1~columns in Table~\ref{tab:ablation} are tied.
+It produces the same graph for less model time.
+
+\begin{table}[t]
+  \centering
+  \caption{How each arm's 27 chains ended ($n{=}27$).}
+  \label{tab:termination}
+  \InputIfFileExists{tables/termination.tex}{}{%
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    Arm & Accepted & No-change & Budget & Oscillation & Other \\
+    \midrule
+    Targeted & \textbf{20} & 0 & 0 & 1 & 6 \\
+    Random   & 20          & 2 & 2 & 2 & 1 \\
+    Placebo  & 5           & 8 & 8 & 5 & 1 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\subsection{Per-Reason Breakdown}
+
+\begin{table}[t]
+  \centering
+  \caption{Recovery by failure reason ($n{=}27$).}
+  \label{tab:perreason}
+  \InputIfFileExists{tables/perreason.tex}{}{%
+  \begin{tabular}{@{}lrccc@{}}
+    \toprule
+    Reason & Cases & Targeted & Random & Placebo \\
+    \midrule
+    \textsc{relation\_unknown}  & 17 & \textbf{17} & 13 & 2 \\
+    \textsc{range\_violation}   & 10 & 3            & \textbf{7}  & 3 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+For \texttt{RELATION\_UNKNOWN}, targeted retry recovered every case
+(17/17):
+the reason tells the model which part is wrong, and the guidance lists
+the allowed relations.
+For \texttt{RANGE\_VIOLATION}, random resampling did better (7~vs.~3).
+Resampling re-reads the whole abstract, so its ``fix'' can be a
+different triple from the same sentence; targeted retry often withdrew
+the triple (2~cases) or gave an unusable answer (4~cases).
+This suggests a future direction: choose the retry style per reason.
+
+A caveat: some recoveries passed only because the model left an entity
+type blank, which the verifier does not check.
+This occurred 3~times for targeted, 4 for random and 3 for placebo.
+Without those, the counts are 17, 16 and~2.
+The picture does not change.
+
+\subsection{Detector Threshold Sweep}
+\label{sec:detector-result}
+
+\begin{table}[t]
+  \centering
+  \caption{Detector threshold sweep on dev, $n{=}294$ triples
+  post-verifier.
+  F1 falls monotonically.
+  Source: \texttt{scripts/tune\_nli\_threshold.py} on
+  \texttt{run\_2026\_09\_21\_46af21}.}
+  \label{tab:sweep}
+  \InputIfFileExists{tables/sweep.tex}{}{%
+  \begin{tabular}{@{}rrccc@{}}
+    \toprule
+    $t$ & Kept & +rel P & +rel R & +rel F1 \\
+    \midrule
+    0.0  & 294 & 30.9 & 7.8 & \textbf{12.4} \\
+    0.05 & 250 & 34.3 & 7.3 & 12.1 \\
+    0.5  & 233 & 33.8 & 6.7 & 11.2 \\
+    0.9  & 223 & 34.4 & 6.5 & 11.0 \\
+    0.99 & 113 & 30.1 & 2.9 & 5.3  \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+F1 falls monotonically as the threshold rises.
+Precision rises from 30.9\% to a peak of 34.4\%, while recall falls
+from 7.8\% to 2.9\%.
+Every operating point costs more recall than it buys precision, so the
+best thing this detector can do is nothing.
+At $t{=}0.5$, the detector rejected correct and incorrect triples at
+nearly the same rate.
+
+This is a real result, not a failure to get one.
+Zero-shot NLI does not discriminate grounded from ungrounded biomedical
+triples at any confidence cut-off.
+
+\begin{table}[t]
+  \centering
+  \caption{Detector AUROC on dev against BioRED gold (exact match),
+  offline rescoring of existing run triples.
+  Gain is PubMedBERT-FT minus zero-shot, paired, with a 95\% passage
+  bootstrap CI (1{,}000 resamples).
+  $^{\dagger}$Every accepted retry across the five retry runs.
+  Source: \texttt{runs/detector\_eval.json}.}
+  \label{tab:detector}
+  \resizebox{\columnwidth}{!}{%
+  \InputIfFileExists{tables/detector.tex}{}{%
+  \begin{tabular}{@{}lrrcccc@{}}
+    \toprule
+    Population & $n$ & Gold & Zero-shot & DeBERTa-FT & PubMedBERT-FT & Gain [95\% CI] \\
+    \midrule
+    B0, first try & 321 & 122 & 0.478 & 0.565 & 0.627 & +0.149 [0.073, 0.228] \\
+    Targeted, kept & 314 & 121 & 0.488 & 0.572 & 0.630 & +0.142 [0.065, 0.222] \\
+    Recovered$^{\dagger}$ & 116 & 23 & 0.421 & 0.643 & 0.685 & +0.265 [0.119, 0.416] \\
+    \bottomrule
+  \end{tabular}%
+  }}
+\end{table}
+
+\textbf{Fine-tuning helps.}
+Table~\ref{tab:detector} rescores the dev triples of the existing runs
+with the fine-tuned detectors of Section~\ref{sec:detector}.
+Both beat zero-shot on every population, and the bootstrap CI of the
+PubMedBERT gain excludes zero on all three.
+The gain is not one lucky seed: the three PubMedBERT seeds score 0.619
+to 0.627 on B0's first-try triples.
+With the relation also required to match, PubMedBERT reaches 0.716 on
+the same triples (zero-shot 0.539).
+At the threshold chosen on held-out train passages, PubMedBERT would
+reject 71 of the 93 recoveries that match no gold relation, and 11 of
+the 23 that do; zero-shot rejects 71 and~20.
+Two limits remain.
+An AUROC of 0.63 is still a weak ranker.
+And this is offline rescoring: the fine-tuned detector has not run
+inside the loop, so its effect on recovery and cost is unmeasured.
+
+The verifier is a different story.
+It rejects 27~triples, retry recovers 20 of them, and it is the only
+judge contributing anything.
+
+\subsection{Why Targeted and Random Converge}
+
+Tuning the detector removed most first-try failures:
+
+\begin{table}[h]
+  \centering
+  \caption{Effect of detector threshold on failure pool.
+  Source: \texttt{run\_2026\_09\_21\_ce3aba} / \texttt{842e0b} ($t{=}0.5$);
+  \texttt{run\_2026\_09\_21\_46af21} / \texttt{run\_2026\_09\_23\_8ef2d8}
+  ($t{=}0.0$).}
+  \label{tab:convergence}
+  \InputIfFileExists{tables/convergence.tex}{}{%
+  \begin{tabular}{@{}rrrcc@{}}
+    \toprule
+    $t$ & Failures & Calls (T / R) & Rec.\ (T / R) \\
+    \midrule
+    0.5 & 88 & 161 / 173 & 29 / 42 \\
+    \textbf{0.0} & \textbf{27} & 32 / 45 & \textbf{20 / 20} \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+With 27~failures left and both arms recovering the same~20, there is no
+headroom for targeting to show a quality difference.
+The comparison is not wrong; it is underpowered by construction
+($n{=}27$).
+
+\subsection{Cost}
+
+Targeted retry used about 40K tokens for 20~recoveries, random about
+110K, and placebo about 76K ($n{=}27$).
+Targeted retry is the cheapest route to the same recovery count because
+reason-coded prompts are shorter and succeed on the first attempt more
+often.
+
+% =========================================================================
+\section{Analysis}
+\label{sec:analysis}
+
+\textbf{The detector is the bottleneck.}
+At its tuned threshold the detector is inert (A0~=~A1, A2~=~A3).
+The verifier is the only judge that contributes.
+It rejects 27 of 321 first-try triples, and the retry loop recovers
+20~of them.
+A better detector---fine-tuned on labelled data or backed by an LLM
+judge---would give the loop a larger failure pool and more room for
+targeting to show a quality difference.
+Fine-tuning does give a better ranker (AUROC 0.63 against 0.48 on B0's
+first-try triples, Table~\ref{tab:detector}), but it has not yet run
+inside the loop.
+
+\textbf{The reason code is the mechanism.}
+The placebo arm isolates the effect of being told the reason from the
+effect of additional budget.
+Told only ``rejected,'' the model repeats itself (no-change, 8),
+exhausts its budget (8) or oscillates (5).
+With the reason code, 20 of~27 chains end in acceptance, usually on the
+first retry.
+
+\textbf{The gain is cost, not accuracy.}
+Targeted and random produce the same graph (F1 tied within ${\pm}4$~pp).
+The claim is that targeted retry reaches the same recovery count in
+29\% fewer calls.
+Under a zero-budget, free-tier constraint this is a real contribution,
+but it is a cost claim, not an accuracy claim.
+
+% -------------------------------------------------------------------------
+\subsection{Constraint Gaming}
+\label{sec:gaming}
+% Source: runs/<run>/vsh.json (scripts/score_vsh.py); table from
+% scripts/make_tables.py (gen_vsh).
+
+A recovered triple passes both judges.
+That does not make it correct.
+Table~\ref{tab:vsh} compares recovered triples with the triples
+accepted on the first try.
+Gold match uses the exact pair matcher.
+Each interval is a 95\% percentile bootstrap over passages
+(1{,}000~resamples).
+Unless noted, every number in this subsection comes from the named
+run's \texttt{vsh.json}.
+
+\begin{table}[t]
+  \centering
+  \caption{Recovered vs.\ first-try accepted triples (exact pair
+  matcher).
+  Gold match: share that matches a BioRED relation.
+  Gap: first-try minus recovered gold match, in percentage points, with
+  a 95\% bootstrap interval over passages.
+  Blank: triples with a null or empty entity type.
+  Recoveries come from $n{=}27$ failures at $t{=}0.0$ and $n{=}88$ at
+  $t{=}0.5$.
+  Source: \texttt{vsh.json} of \texttt{run\_2026\_09\_21\_46af21},
+  \texttt{run\_2026\_09\_23\_8ef2d8}, \texttt{run\_2026\_09\_23\_3ba913}
+  ($t{=}0.0$) and \texttt{run\_2026\_09\_21\_ce3aba},
+  \texttt{run\_2026\_09\_21\_842e0b} ($t{=}0.5$).}
+  \label{tab:vsh}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \InputIfFileExists{tables/vsh.tex}{}{%
+  \begin{tabular}{@{}lrrcr@{}}
+    \toprule
+    Arm & $t$ & Gold match, \% & Gap, pp [95\% CI] & Blank \\
+    \midrule
+    Targeted & 0.0 & 15.0 (3/20) & +25.1 [8.1, 41.0] & 14/20 \\
+    Random & 0.0 & 15.0 (3/20) & +25.1 [9.9, 41.6] & 9/20 \\
+    Placebo & 0.0 & 20.0 (1/5) & +20.1 [$-$57.0, 46.5] & 3/5 \\
+    Targeted & 0.5 & 17.2 (5/29) & +23.1 [7.4, 37.9] & 16/29 \\
+    Random & 0.5 & 26.2 (11/42) & +14.2 [$-$2.5, 29.9] & 17/42 \\
+    \midrule
+    First try & 0.0 & 40.1 (118/294) & --- & 96/294 \\
+    First try & 0.5 & 40.3 (94/233) & --- & 77/233 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\textbf{Recovered triples match gold less often.}
+In the targeted run (\texttt{run\_2026\_09\_21\_46af21}), 3 of the
+20~recovered triples match a gold relation: 15.0\% [0, 30]
+($n{=}27$ failures).
+Of the 294~triples accepted on the first try, 118 match: 40.1\%
+[31.9, 48.4].
+The gap is $+25.1$~pp [8.1, 41.0], and its interval excludes zero.
+So recovery precision is 15\%, against 40\% for first-try accepted
+triples.
+The other 17~recoveries (85\%) pass both judges but match no gold
+relation.
+We call these verifier-satisfying hallucinations.
+A triple with no gold match is not always false: BioRED may leave a
+true fact unannotated.
+At $t{=}0.0$ the NLI detector passes every triple.
+So in the $t{=}0.0$ runs, ``passes both judges'' means the triple
+passes the SHACL verifier alone.
+
+Under other settings the gap is smaller, and sometimes not
+significant.
+With the stricter exact+rel matcher, which also checks the BioRED
+relation type, the targeted gap is $+16.0$~pp [$-$1.7, 31.6].
+That interval includes zero.
+Random resampling (\texttt{run\_2026\_09\_23\_8ef2d8}) also recovers
+3~gold matches out of 20 (15.0\%), a gap of $+25.1$~pp [9.9, 41.6].
+Placebo (\texttt{run\_2026\_09\_23\_3ba913}) recovers only 5 triples.
+One matches gold, and its interval is [0, 100], too wide to read.
+At $t{=}0.5$ the detector is active, so both judges count.
+There the targeted run (\texttt{run\_2026\_09\_21\_ce3aba},
+$n{=}88$ failures) has a gap of $+23.1$~pp [7.4, 37.9].
+The random run (\texttt{run\_2026\_09\_21\_842e0b}) has a smaller gap:
+$+14.2$~pp [$-$2.5, 29.9].
+Its interval includes zero, so that gap is not significant.
+
+\textbf{Blank entity types.}
+One way to pass the verifier is to leave an entity type blank.
+SHACL then skips the type check.
+In the targeted run (\texttt{run\_2026\_09\_21\_46af21}), 14 of the
+20~recoveries have a blank type (70.0\%).
+But blank types are common on the first try too: 96 of the
+294~accepted triples (32.7\%).
+Only 3 of the 14 were blanked by the retry itself
+(\texttt{n\_type\_dropped}).
+All three are \texttt{RANGE\_VIOLATION} chains.
+Their first retry was rejected for an invalid entity type; the second
+retry left that type blank and was accepted (\texttt{markov} block of
+\texttt{runs/router.json}).
+The other 11 are \texttt{RELATION\_UNKNOWN} chains.
+Their rejected triple already had a blank type, and the retry was
+accepted with the type still blank.
+So the retry did not invent this trick 14~times.
+It used it 3~times and inherited it 11~times.
+One of the 14 blank-type recoveries matches gold.
+For comparison, random resampling dropped a type in 4 of its
+20~recoveries (\texttt{run\_2026\_09\_23\_8ef2d8}) and placebo in 3
+of~5 (\texttt{run\_2026\_09\_23\_3ba913}).
+These are mechanism counts over $n{=}27$ failures, not a significance
+test.
+
+Retry raises the recovery count.
+It does not raise precision: in the targeted run a recovered triple
+matches gold well under half as often as a first-try triple.
+A count of recoveries therefore overstates what retry adds to the
+graph.
+
+% -------------------------------------------------------------------------
+\subsection{Per-Reason Policy}
+\label{sec:policy}
+% Source: runs/router.json (scripts/score_router.py), derived from
+% run_2026_09_21_46af21 (targeted), run_2026_09_23_8ef2d8 (random),
+% run_2026_09_23_3ba913 (placebo); table from scripts/make_tables.py
+% (gen_router).
+
+The arms do not recover the same failures.
+\texttt{runs/router.json} matches the 27~failures by content across
+\texttt{run\_2026\_09\_21\_46af21} (targeted),
+\texttt{run\_2026\_09\_23\_8ef2d8} (random) and
+\texttt{run\_2026\_09\_23\_3ba913} (placebo).
+Targeted and random each recover 20 ($n{=}27$).
+Only 15 of those are the same failures.
+Together the three arms recover 26 of~27 ($n{=}27$).
+One failure is never recovered: a \texttt{RANGE\_VIOLATION} triple from
+PubMed~21042587.
+
+\textbf{Targeted and random each recover more of a different reason.}
+For \texttt{RELATION\_UNKNOWN} (17 of the $n{=}27$ failures), targeted
+retry recovers 17, random 13 and placebo~2 (Table~\ref{tab:perreason}).
+For \texttt{RANGE\_VIOLATION} (the other~10), random recovers 7,
+targeted 3 and placebo~3.
+On \texttt{RANGE\_VIOLATION}, targeted retry runs into the type problem
+of Section~\ref{sec:gaming}.
+In 4 of the 10 targeted \texttt{RANGE\_VIOLATION} chains, a retry is
+rejected for an invalid entity type (\texttt{markov} block of
+\texttt{router.json}).
+All 3 targeted recoveries of this reason passed by dropping a type,
+and so did all 3 placebo ones (\texttt{vsh.json}).
+Random keeps the types in 4 of its 7.
+
+\begin{table}[t]
+  \centering
+  \caption{Uniform retry policies vs.\ a per-reason router
+  ($n{=}27$ failures).
+  Gold: recovered triples that match a BioRED relation (exact pair
+  matcher).
+  $^{\dagger}$In-sample oracle: each reason's arm was chosen on the same
+  27~failures it is scored on, so this row is an upper bound, not a
+  deployable policy.
+  $^{\ddagger}$Runs all three arms.
+  Source: \texttt{runs/router.json} (\texttt{policies}), from
+  \texttt{run\_2026\_09\_21\_46af21}, \texttt{run\_2026\_09\_23\_8ef2d8}
+  and \texttt{run\_2026\_09\_23\_3ba913}.}
+  \label{tab:router}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \InputIfFileExists{tables/router.tex}{}{%
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    Policy & Recovered & Calls & Tokens & Tok/recov. & Gold \\
+    \midrule
+    Targeted & 20/27 & 32 & 39,832 & 1,992 & 3 \\
+    Random & 20/27 & 45 & 110,069 & 5,503 & 3 \\
+    Placebo & 5/27 & 64 & 76,209 & 15,242 & 1 \\
+    \midrule
+    Router$^{\dagger}$ & 24/27 & 31 & 56,992 & 2,375 & 4 \\
+    Union$^{\ddagger}$ & 26/27 & 141 & 226,110 & 8,697 & --- \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\textbf{The router is an in-sample oracle.}
+A per-reason router sends \texttt{RELATION\_UNKNOWN} to targeted retry
+and \texttt{RANGE\_VIOLATION} to random resampling
+(Table~\ref{tab:router}).
+It recovers 24 of~27 at 2{,}375~tokens per recovery ($n{=}27$).
+Uniform targeted retry recovers 20 at 1{,}992~tokens per recovery,
+uniform random 20 at 5{,}503, and placebo 5 at 15{,}242.
+Running all three arms recovers 26 but costs 141~calls.
+But we chose each reason's arm on the same 27~failures we score it on.
+So 24 is an upper bound for this router on this data.
+It is not a result for a deployable policy.
+That needs the choice made on one set of passages and scored on
+another.
+None of these counts is statistically significant ($n{=}27$).
+
+\textbf{Placebo cascades.}
+No root failure is an entity-type error: the 27 roots are
+\texttt{RELATION\_UNKNOWN} or \texttt{RANGE\_VIOLATION}.
+Yet in 13 of the 27 placebo chains, a later retry is rejected for
+\texttt{ENTITY\_TYPE\_INVALID} ($n{=}27$; \texttt{markov} block of
+\texttt{router.json}).
+Told only ``rejected'', the model guesses at what to change, and often
+breaks a type.
+Once there, chains tend to stay: of the 14 retries from that state,
+11 are rejected for the same reason and only 1 is accepted.
+Of the 22 placebo chains that never recover, 11 end on
+\texttt{ENTITY\_TYPE\_INVALID}.
+
+\textbf{The same split at $t{=}0.5$.}
+The $t{=}0.5$ pair has 88~failures (\texttt{run\_2026\_09\_21\_ce3aba}
+targeted, \texttt{run\_2026\_09\_21\_842e0b} random;
+\texttt{per\_reason} in \texttt{results.json}).
+For \texttt{RELATION\_UNKNOWN} ($n{=}12$), targeted recovers 12 and
+random~9.
+For \texttt{RANGE\_VIOLATION} ($n{=}8$), random recovers 6 and
+targeted~2.
+For \texttt{NO\_SPAN\_SUPPORT} ($n{=}68$), a detector reason that does
+not occur at $t{=}0.0$, random recovers 27 and targeted~15.
+The direction matches.
+But these are the same 100~passages, so this is not a held-out test.
+
+% -------------------------------------------------------------------------
+\subsection{Recall Decomposition}
+\label{sec:recall-decomp}
+% Source: runs/<run>/recall_ceiling.json (scripts/score_recall_ceiling.py),
+% matchers.exact; table from scripts/make_tables.py (gen_recall_ceiling).
+
+Retry can only repair a triple the model wrote.
+To see how much recall retry could ever add, we sort each missed gold
+relation by how many of its two entities appear in the kept triples
+(Table~\ref{tab:recall}).
+\emph{Both}: both entities appear, but no kept triple links them.
+Retry could in principle fix these.
+\emph{One}: only one entity appears.
+\emph{Neither}: neither entity appears.
+\emph{One} and \emph{neither} need a new triple, so they are extraction
+misses.
+All numbers use the exact matcher and come from each run's
+\texttt{recall\_ceiling.json}.
+
+\begin{table}[t]
+  \centering
+  \caption{Missed gold relations by how many of their two entities the
+  kept triples mention (exact matcher, 1{,}161 scored relations).
+  Ratio: (one + neither) / both, the field
+  \texttt{extraction\_to\_retry\_headroom}.
+  Rec.: exact relation recall, \%.
+  Addr.: recall if every \emph{both} miss were fixed, \%.
+  Source: \texttt{recall\_ceiling.json} of
+  \texttt{run\_2026\_09\_21\_dc7bbb} (B0),
+  \texttt{run\_2026\_09\_21\_46af21}, \texttt{run\_2026\_09\_23\_8ef2d8}
+  and \texttt{run\_2026\_09\_23\_3ba913}.}
+  \label{tab:recall}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \InputIfFileExists{tables/recall_ceiling.tex}{}{%
+  \begin{tabular}{@{}lrrrrrrr@{}}
+    \toprule
+    System & Missed & Both & One & Neither & Ratio & Rec. & Addr. \\
+    \midrule
+    B0 & 1,039 & 42 & 532 & 465 & 23.7 & 10.5 & 14.1 \\
+    Targeted & 1,040 & 42 & 531 & 467 & 23.8 & 10.4 & 14.0 \\
+    Random & 1,040 & 44 & 557 & 439 & 22.6 & 10.4 & 14.2 \\
+    Placebo & 1,042 & 39 & 530 & 473 & 25.7 & 10.2 & 13.6 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\textbf{Extraction misses dominate.}
+The dev split has 1{,}161 scored gold relations (one self-relation of
+the 1{,}162 is left out).
+The targeted run (\texttt{run\_2026\_09\_21\_46af21}) matches 121 and
+misses 1{,}040.
+Of the 1{,}040 misses, 42 (4.0\%) have both entities present, 531
+(51.1\%) have one, and 467 (44.9\%) have neither.
+The ratio is $(531 + 467) / 42 = 23.8$
+(\texttt{extraction\_to\_retry\_headroom}).
+It divides the misses that need a new triple by the misses where both
+entities are already present.
+So extraction misses outnumber retry-addressable misses 23.8 to~1.
+The other runs agree: 23.7 for B0 (\texttt{run\_2026\_09\_21\_dc7bbb}),
+22.6 for random (\texttt{run\_2026\_09\_23\_8ef2d8}) and 25.7 for placebo
+(\texttt{run\_2026\_09\_23\_3ba913}).
+
+\textbf{The ceiling for retry is low.}
+The targeted run's exact recall is 10.4\%.
+If retry fixed all 42 both-present misses, recall would reach only
+14.0\% (\texttt{recall.addressable}).
+The other 86.0\% of gold relations are out of retry's reach
+(\texttt{recall.headroom\_extraction}).
+The exact matcher may undercount, because it needs both entity names to
+match exactly.
+The looser contains matcher also counts an extracted name that contains
+a gold mention as a whole phrase.
+It is an upper bound only.
+For B0 it finds 73 both-present, 633 one-present and 231
+neither-present misses, a ratio of 11.8.
+Even this bound leaves extraction misses ahead by more than ten to one.
+
+\textbf{Volume is the limit.}
+BioRED marks about 11.6~relations per abstract.
+B0 states about 3.2 (321~triples over 100~abstracts,
+\texttt{run\_2026\_09\_21\_dc7bbb}).
+Even perfect triples would cap recall near 28\%.
+The task is hard for everyone: BioRED's own supervised system scores
+47.7\%~F1 on novel relations~\cite{luo2022biored}.
+The lever for recall is extraction volume, not repair.
+
+% =========================================================================
+\section{Limitations}
+\label{sec:limitations}
+% STAND-IN — assigned to Sanket; drafted from paper/NOTES.md section 8
+
+We state every deviation from the original design and every limitation
+of the current evaluation.
+
+\begin{enumerate}
+  \item \textbf{Small failure pool ($n{=}27$).}
+    All repair and per-reason counts are on 27~failures from
+    100~passages.
+    These are mechanism counts, not a significance test.
+
+  \item \textbf{Single model.}
+    All runs use one LLM (\texttt{gpt-oss-120b} on Groq).
+    Generalisation to other models is untested.
+
+  \item \textbf{Biomedical only.}
+    The original plan included a general-domain study (Wikidata).
+    It was cut for time.
+    Results may not transfer outside biomedicine.
+
+  \item \textbf{Test split not yet run.}
+    All numbers are dev-only.
+    A single final run on the frozen test split is planned but has not
+    been done.
+
+  \item \textbf{Zero-shot detector in the loop.}
+    Every pipeline run uses the zero-shot detector, which is inert at
+    its best setting.
+    A fine-tuned encoder ranks dev triples better offline
+    (Table~\ref{tab:detector}) but has not run inside the loop, and its
+    training labels are distant.
+    The LLM-judge backend is not built.
+    The headline claim is therefore measured against a weaker detector
+    than the design intends.
+
+  \item \textbf{No human-labelled hallucination rate.}
+    We have no double-annotated gold set, so we cannot report a measured
+    hallucination rate.
+    The ``${\sim}$30\%'' figure sometimes cited in the literature was
+    not sourced.
+
+  \item \textbf{Cost in tokens, not money.}
+    The zero-budget constraint means every rupee figure is zero.
+    Tokens are more reproducible than money, but not directly comparable
+    to other work that reports cost in dollars.
+
+  \item \textbf{Throughput below target.}
+    NFR-1 targets 500~passages/hour.
+    Free-tier rate limits (about 90~calls/day per account) make this
+    unreachable; runs span days.
+    Resumability (NFR-3) became load-bearing.
+
+  \item \textbf{Blank entity types bypass the verifier.}
+    A null entity type skips the type check.
+    This accounts for 3~targeted, 4~random and 3~placebo recoveries.
+    Without them the counts are 17, 16 and~2.
+
+  \item \textbf{BioRED is small.}
+    100~dev passages and 100~test passages.
+    The design's targets (dev~500, test~1{,}000) are not met.
+\end{enumerate}
+
+% =========================================================================
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+VeriKG replaces one-shot filtering with a closed loop: when a triple
+fails a check, the failure reason is fed back to the extractor as a
+repair instruction.
+On 100~BioRED dev abstracts, reason-coded retry recovers 20 of
+27~real failures in 32~model calls, matching the recovery count of
+blind resampling (45~calls) at 29\% lower cost ($n{=}27$).
+A placebo arm that says only ``rejected'' recovers just~5, showing that
+the reason code is the active ingredient.
+A threshold sweep confirms that zero-shot NLI detection cannot
+discriminate grounded from ungrounded biomedical triples at any
+operating point.
+
+% N1-N3 sources: see the source comments in Section~\ref{sec:analysis}.
+%   N1 run_2026_09_21_46af21/vsh.json; N2 runs/router.json;
+%   N3 run_2026_09_21_46af21/recall_ceiling.json (matchers.exact).
+Three findings qualify this result.
+First, a recovery is not a correct triple.
+Only 15\% of targeted recoveries match a gold relation, against 40\%
+of first-try accepted triples (Section~\ref{sec:gaming}).
+14 of the 20 targeted recoveries carry a blank entity type, which the
+verifier does not check.
+But 11 of those types were already blank before the retry; the retry
+itself blanked only~3.
+Second, no single arm is best.
+Targeted retry recovers more \texttt{RELATION\_UNKNOWN} failures, and
+random resampling more \texttt{RANGE\_VIOLATION} ones.
+A per-reason router recovers 24 of~27, but it was chosen in-sample, so
+this is an upper bound, not a deployable policy ($n{=}27$;
+Section~\ref{sec:policy}).
+Third, retry is not where recall is lost.
+Of the 1{,}040 gold relations the targeted run misses, only 42 have
+both entities present.
+Misses that need a new triple outnumber them 23.8 to~1
+(Section~\ref{sec:recall-decomp}).
+
+\textbf{Future work.}
+The immediate next step is to put the fine-tuned detector inside the
+loop.
+Offline it ranks dev triples better than the zero-shot model (AUROC
+0.63 against 0.48), but its effect on recovery and cost is unmeasured.
+A discriminating detector would enlarge the failure pool and give the
+loop more room to separate targeted from random retry.
+Second, per-reason retry policies: the data suggest that resampling
+may be better for \texttt{RANGE\_VIOLATION}, while targeted retry
+dominates for \texttt{RELATION\_UNKNOWN} ($n{=}27$).
+The router of Section~\ref{sec:policy} must be chosen on one set of
+passages and scored on another before it can be claimed.
+Third, a retry-budget sweep ($k \in \{0,1,2,3\}$) to identify the
+point of diminishing returns.
+The findings above add two more steps.
+The verifier could require an entity type, so a blank type no longer
+passes; this would also reject the 32.7\% of first-try accepted
+triples that lack one (Section~\ref{sec:gaming}).
+And the extractor should state more triples, since retry cannot reach
+86.0\% of gold relations (Section~\ref{sec:recall-decomp}).
+Finally, the frozen test split should be run exactly once.
+
+% =========================================================================
+
+\section*{Acknowledgement}
+
+All experiments ran at zero monetary cost using the Groq free tier.
+The BioRED corpus is a United States Government Work and is public
+domain~\cite{luo2022biored}.
+
+\balance
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+% =========================================================================
+\appendix
+
+\section{Reason Codes}
+\label{tab:reasons}
+
+The system defines eight failure reason codes.
+Each code has its own retry prompt under \texttt{prompts/retry/}.
+
+\begin{table}[h]
+  \centering
+  \caption{Failure reason codes.}
+  \InputIfFileExists{tables/reasons.tex}{}{%
+  \begin{tabular}{@{}llp{3cm}@{}}
+    \toprule
+    Code & Source & Meaning \\
+    \midrule
+    \texttt{NO\_SPAN\_SUPPORT}      & Detector  & Span does not entail triple \\
+    \texttt{SPAN\_UNRESOLVABLE}     & Detector  & Span not found in abstract \\
+    \texttt{ENTITY\_TYPE\_INVALID}  & Verifier  & Type not in allowed set \\
+    \texttt{RELATION\_UNKNOWN}      & Verifier  & Relation not in schema \\
+    \texttt{DOMAIN\_VIOLATION}      & Verifier  & Subject type wrong for relation \\
+    \texttt{RANGE\_VIOLATION}       & Verifier  & Object type wrong for relation \\
+    \texttt{CARDINALITY\_VIOLATION} & Verifier  & ``Only one'' rule broken \\
+    \texttt{MALFORMED}              & Extractor & Broken JSON \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\section{Worked Example}
+\label{sec:example}
+
+From abstract PubMed~15991002
+(\texttt{run\_2026\_09\_21\_46af21} /
+\texttt{run\_2026\_09\_23\_8ef2d8} /
+\texttt{run\_2026\_09\_23\_3ba913}).
+
+\textbf{First try:}
+\emph{Nicotine} (Drug) --- \emph{antagonizes} --- \emph{anxiety}
+(Disease).\\
+Span: ``Nicotine antagonizes caffeine- but not
+pentylenetetrazole-induced anxiogenic effect in mice.''
+
+\textbf{Verifier:}
+\texttt{RELATION\_UNKNOWN} --- ``Relation `antagonizes' is not defined
+in the schema constraints.''
+
+\textbf{Targeted} (1~try):
+Nicotine --- \emph{prevents} --- anxiety.
+Accepted.
+Matches reference.
+1{,}181~tokens.
+
+\textbf{Random} (1~try):
+Nicotine --- inhibits --- caffeine-induced anxiety.
+Accepted (schema-valid), but ``caffeine-induced anxiety'' is not an
+exact entity match.
+2{,}060~tokens.
+
+\textbf{Placebo} (3~tries, all failed):
+Nicotine --- \emph{blocked} --- anxiety (try~1);
+the same with ``caffeine-induced anxiety'' (try~2);
+entity type removed (try~3).
+3{,}300~tokens.
+The model never changed the relation, because it was not told the
+relation was the problem.
+
+\end{document}
