@@ -71,6 +71,12 @@ module = ["torch.*", "transformers.*", "numpy.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
+[[tool.mypy.overrides]]
+# SVG-to-PDF export in scripts/make_figures.py. Not a dependency: `make figures`
+# adds svglib for that one command, and neither package ships type hints.
+module = ["svglib.*", "reportlab.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"

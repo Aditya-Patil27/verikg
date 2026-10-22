@@ -2,6 +2,10 @@
 
 Generates standalone, publication-quality SVG vector charts under paper/figures/
 with zero extra dependencies (ADR-015, Guide §11.3).
+
+pdflatex cannot read SVG, so each SVG also gets a PDF beside it when svglib is
+importable. It is not a project dependency: `make figures` adds it for the one
+command with `uv run --with svglib`. Without it the SVGs are still written.
 """
 
 from __future__ import annotations
@@ -37,7 +41,9 @@ def load_runs() -> list[dict[str, Any]]:
         config_file = run_dir / "config.json"
         if config_file.exists():
             with open(config_file, encoding="utf-8") as f:
-                data["created_at"] = json.load(f).get("created_at", "")
+                config = json.load(f)
+            data["created_at"] = config.get("created_at", "")
+            data["split"] = config.get("config", {}).get("run", {}).get("split", "")
 
         runs.append(data)
     return runs
@@ -53,9 +59,15 @@ def newest(runs: list[dict[str, Any]]) -> dict[str, Any]:
     return max(runs, key=lambda r: (r.get("created_at", ""), r.get("run_id", "")))
 
 
+def dev_only(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Runs on the dev split. The figures report dev; the frozen test split is
+    reported in prose, so a newer test run must not silently take a figure over."""
+    return [r for r in runs if r.get("split") == "dev"]
+
+
 def render_fig2_precision_recall(runs: list[dict[str, Any]], out_path: Path) -> None:
     """Figure 2: Precision and Recall across matchers for evaluated runs."""
-    eval_runs = [r for r in runs if "eval" in r]
+    eval_runs = [r for r in dev_only(runs) if "eval" in r]
     if not eval_runs:
         return
 
@@ -66,37 +78,43 @@ def render_fig2_precision_recall(runs: list[dict[str, Any]], out_path: Path) -> 
     target = newest(baselines or eval_runs)
     matchers = target["eval"].get("matchers", {})
 
-    width, height = 600, 360
-    margin_left, margin_bottom = 80, 60
-    chart_w, chart_h = width - margin_left - 40, height - margin_bottom - 40
+    # Sized for one IEEE column (~252pt): at that width 11px text prints at ~8pt.
+    width, height = 340, 240
+    margin_left, margin_right, margin_bottom, margin_top = 46, 10, 48, 14
+    chart_w = width - margin_left - margin_right
+    chart_h = height - margin_bottom - margin_top
+
+    values = [
+        matchers.get(m, {}).get(key, {}).get("value", 0.0) * 100
+        for m in ("exact", "relaxed", "contains")
+        for key in ("pair_precision", "relation_recall")
+    ]
+    # Next 10% above the tallest bar, plus one step of headroom for its label.
+    y_top = max(60, (int(max(values)) // 10 + 2) * 10)
 
     svg_parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'font-family="system-ui, -apple-system, sans-serif">\n'
         f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
-        f'  <text x="{width / 2}" y="30" font-size="16" font-weight="bold" '
-        f'text-anchor="middle" fill="#111827">'
-        f"Figure 2: Precision &amp; Recall by Matcher ({target['system']} Baseline)</text>\n"
         f'  <line x1="{margin_left}" y1="{height - margin_bottom}" '
-        f'x2="{width - 40}" y2="{height - margin_bottom}" stroke="#9ca3af" stroke-width="1.5" />\n'
-        f'  <line x1="{margin_left}" y1="50" x2="{margin_left}" '
+        f'x2="{width - margin_right}" y2="{height - margin_bottom}" stroke="#9ca3af" stroke-width="1.5" />\n'
+        f'  <line x1="{margin_left}" y1="{margin_top}" x2="{margin_left}" '
         f'y2="{height - margin_bottom}" stroke="#9ca3af" stroke-width="1.5" />\n'
     ]
 
-    # Y-axis ticks (0% to 60%)
-    for pct in [0, 10, 20, 30, 40, 50, 60]:
-        y = (height - margin_bottom) - (pct / 60) * chart_h
+    for pct in range(0, y_top + 1, 10):
+        y = (height - margin_bottom) - (pct / y_top) * chart_h
         svg_parts.append(
-            f'  <text x="{margin_left - 10}" y="{y + 4}" font-size="12" '
+            f'  <text x="{margin_left - 6}" y="{y + 4}" font-size="11" '
             f'text-anchor="end" fill="#4b5563">{pct}%</text>\n'
-            f'  <line x1="{margin_left}" y1="{y}" x2="{width - 40}" y2="{y}" '
+            f'  <line x1="{margin_left}" y1="{y}" x2="{width - margin_right}" y2="{y}" '
             f'stroke="#e5e7eb" stroke-dasharray="3,3" />\n'
         )
 
     # Bars for each matcher
     m_names = ["exact", "relaxed", "contains"]
     group_width = chart_w / len(m_names)
-    bar_width = 30
+    bar_width = 28
 
     for i, m_name in enumerate(m_names):
         m_data = matchers.get(m_name, {})
@@ -106,37 +124,37 @@ def render_fig2_precision_recall(runs: list[dict[str, Any]], out_path: Path) -> 
         center_x = margin_left + i * group_width + group_width / 2
 
         # P bar (blue)
-        p_h = (p / 60) * chart_h
+        p_h = (p / y_top) * chart_h
         p_x = center_x - bar_width - 2
         p_y = (height - margin_bottom) - p_h
         svg_parts.append(
             f'  <rect x="{p_x}" y="{p_y}" width="{bar_width}" height="{p_h}" fill="#2563eb" rx="2" />\n'
-            f'  <text x="{p_x + bar_width / 2}" y="{p_y - 5}" font-size="11" font-weight="600" '
+            f'  <text x="{p_x + bar_width / 2}" y="{p_y - 5}" font-size="10" font-weight="600" '
             f'text-anchor="middle" fill="#1e40af">{p:.1f}%</text>\n'
         )
 
         # R bar (emerald)
-        r_h = (r / 60) * chart_h
+        r_h = (r / y_top) * chart_h
         r_x = center_x + 2
         r_y = (height - margin_bottom) - r_h
         svg_parts.append(
             f'  <rect x="{r_x}" y="{r_y}" width="{bar_width}" height="{r_h}" fill="#059669" rx="2" />\n'
-            f'  <text x="{r_x + bar_width / 2}" y="{r_y - 5}" font-size="11" font-weight="600" '
+            f'  <text x="{r_x + bar_width / 2}" y="{r_y - 5}" font-size="10" font-weight="600" '
             f'text-anchor="middle" fill="#065f46">{r:.1f}%</text>\n'
         )
 
         svg_parts.append(
-            f'  <text x="{center_x}" y="{height - margin_bottom + 20}" font-size="13" '
+            f'  <text x="{center_x}" y="{height - margin_bottom + 17}" font-size="12" '
             f'font-weight="500" text-anchor="middle" fill="#374151">{m_name}</text>\n'
         )
 
     # Legend
-    legend_y = height - 15
+    legend_y = height - 8
     svg_parts.append(
-        f'  <rect x="{width / 2 - 90}" y="{legend_y - 10}" width="12" height="12" fill="#2563eb" rx="2" />\n'
-        f'  <text x="{width / 2 - 72}" y="{legend_y}" font-size="12" fill="#374151">Precision</text>\n'
-        f'  <rect x="{width / 2 + 20}" y="{legend_y - 10}" width="12" height="12" fill="#059669" rx="2" />\n'
-        f'  <text x="{width / 2 + 38}" y="{legend_y}" font-size="12" fill="#374151">Recall</text>\n'
+        f'  <rect x="{width / 2 - 80}" y="{legend_y - 10}" width="11" height="11" fill="#2563eb" rx="2" />\n'
+        f'  <text x="{width / 2 - 64}" y="{legend_y}" font-size="11" fill="#374151">Precision</text>\n'
+        f'  <rect x="{width / 2 + 16}" y="{legend_y - 10}" width="11" height="11" fill="#059669" rx="2" />\n'
+        f'  <text x="{width / 2 + 32}" y="{legend_y}" font-size="11" fill="#374151">Recall</text>\n'
         f"</svg>\n"
     )
 
@@ -146,7 +164,7 @@ def render_fig2_precision_recall(runs: list[dict[str, Any]], out_path: Path) -> 
 
 def render_fig5_failure_reasons(runs: list[dict[str, Any]], out_path: Path) -> None:
     """Figure 5: Failure-reason distribution from retry runs."""
-    retry_runs = [r for r in runs if "per_reason" in r]
+    retry_runs = [r for r in dev_only(runs) if "per_reason" in r]
     if not retry_runs:
         return
 
@@ -154,23 +172,24 @@ def render_fig5_failure_reasons(runs: list[dict[str, Any]], out_path: Path) -> N
     # for content reasons. Runs whose every retry was a format repair (a stub LLM
     # emitting unparseable text) describe the parser, not the loop.
     with_content = [r for r in retry_runs if r.get("n_content_retries", 0) > 0]
-    target = newest(with_content or retry_runs)
+    # Counts differ by arm, so "newest" would pick whichever arm ran last. Prefer
+    # the canonical targeted run, the arm the paper is about.
+    canonical = [r for r in with_content if r.get("run_id") == _K_SWEEP_RUNS["targeted"]]
+    target = newest(canonical or with_content or retry_runs)
     per_reason = target["per_reason"]
 
-    width, height = 640, 360
-    margin_left, margin_bottom = 160, 40
+    width, height = 640, 330
+    margin_left, margin_bottom, margin_top = 160, 20, 20
     chart_w = width - margin_left - 40
-    chart_h = height - margin_bottom - 50
+    chart_h = height - margin_bottom - margin_top
 
     svg_parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'font-family="system-ui, -apple-system, sans-serif">\n'
         f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
-        f'  <text x="{width / 2}" y="30" font-size="16" font-weight="bold" text-anchor="middle" '
-        f'fill="#111827">Figure 5: Failure-Reason Distribution ({target["system"]})</text>\n'
         f'  <line x1="{margin_left}" y1="{height - margin_bottom}" '
         f'x2="{width - 40}" y2="{height - margin_bottom}" stroke="#9ca3af" stroke-width="1.5" />\n'
-        f'  <line x1="{margin_left}" y1="50" x2="{margin_left}" '
+        f'  <line x1="{margin_left}" y1="{margin_top}" x2="{margin_left}" '
         f'y2="{height - margin_bottom}" stroke="#9ca3af" stroke-width="1.5" />\n'
     ]
 
@@ -181,7 +200,7 @@ def render_fig5_failure_reasons(runs: list[dict[str, Any]], out_path: Path) -> N
     bar_h = chart_h / len(reasons) - 6
 
     for i, (reason, count) in enumerate(zip(reasons, counts, strict=False)):
-        y = 55 + i * (bar_h + 6)
+        y = margin_top + 5 + i * (bar_h + 6)
         b_w = (count / max_count) * chart_w if max_count else 0
 
         svg_parts.append(
@@ -231,8 +250,9 @@ def render_fig3_retry_efficiency(sweeps: dict[str, dict[str, Any]], out_path: Pa
     if not sweeps:
         return
 
-    width, height = 640, 380
-    ml, mr, mt, mb = 70, 30, 50, 60
+    # Sized for one IEEE column (~252pt): at that width 11px text prints at ~8pt.
+    width, height = 360, 270
+    ml, mr, mt, mb = 40, 14, 12, 74
     cw = width - ml - mr
     ch = height - mt - mb
 
@@ -267,9 +287,6 @@ def render_fig3_retry_efficiency(sweeps: dict[str, dict[str, Any]], out_path: Pa
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'font-family="system-ui, -apple-system, sans-serif">\n'
         f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
-        f'  <text x="{width / 2}" y="28" font-size="14" font-weight="bold" '
-        f'text-anchor="middle" fill="#111827">'
-        f"Figure 3: Recall &amp; +rel F1 vs Retry Budget k</text>\n"
     ]
 
     # Axes
@@ -281,12 +298,12 @@ def render_fig3_retry_efficiency(sweeps: dict[str, dict[str, Any]], out_path: Pa
     )
     # Y-axis label
     svg.append(
-        f'  <text x="16" y="{mt + ch / 2}" font-size="12" fill="#4b5563" '
-        f'text-anchor="middle" transform="rotate(-90,16,{mt + ch / 2})">%</text>\n'
+        f'  <text x="12" y="{mt + ch / 2}" font-size="11" fill="#4b5563" '
+        f'text-anchor="middle" transform="rotate(-90,12,{mt + ch / 2})">score (%)</text>\n'
     )
     # X-axis label
     svg.append(
-        f'  <text x="{ml + cw / 2}" y="{height - 8}" font-size="12" fill="#4b5563" '
+        f'  <text x="{ml + cw / 2}" y="{mt + ch + 32}" font-size="11" fill="#4b5563" '
         f'text-anchor="middle">Retry budget k</text>\n'
     )
     # Y ticks
@@ -295,7 +312,7 @@ def render_fig3_retry_efficiency(sweeps: dict[str, dict[str, Any]], out_path: Pa
             break
         y = y_pos(pct)
         svg.append(
-            f'  <text x="{ml - 8}" y="{y + 4}" font-size="11"'
+            f'  <text x="{ml - 6}" y="{y + 4}" font-size="11"'
             f' text-anchor="end" fill="#4b5563">{pct}</text>\n'
             f'  <line x1="{ml}" y1="{y}" x2="{ml + cw}" y2="{y}"'
             f' stroke="#e5e7eb" stroke-dasharray="3,3" />\n'
@@ -304,14 +321,13 @@ def render_fig3_retry_efficiency(sweeps: dict[str, dict[str, Any]], out_path: Pa
     for k in ks:
         xp = x_pos(k)
         svg.append(
-            f'  <text x="{xp}" y="{mt + ch + 20}" font-size="12"'
+            f'  <text x="{xp}" y="{mt + ch + 16}" font-size="11"'
             f' text-anchor="middle" fill="#4b5563">{k}</text>\n'
         )
 
     # Plot lines for each arm
     for arm, data in sweeps.items():
         color = _ARM_COLORS[arm]
-        label = _ARM_LABELS[arm]
 
         # Recall line (solid)
         recall_pts: list[tuple[float, float]] = []
@@ -342,24 +358,26 @@ def render_fig3_retry_efficiency(sweeps: dict[str, dict[str, Any]], out_path: Pa
         for x, y in f1_pts:
             svg.append(f'  <rect x="{x - 3:.1f}" y="{y - 3:.1f}" width="6" height="6" fill="{color}" />\n')
 
-    # Legend
-    ly = height - 38
-    lx = ml + 10
+    # Legend: colour is the arm (first row), line style is the metric (second row)
+    ly = height - 26
     for i, arm in enumerate(["targeted", "random", "placebo"]):
         color = _ARM_COLORS[arm]
-        label = _ARM_LABELS[arm]
-        ox = lx + i * 160
+        ox = ml + i * 100
         svg.append(
-            f'  <line x1="{ox}" y1="{ly}" x2="{ox + 20}" y2="{ly}" stroke="{color}" stroke-width="2" />\n'
-            f'  <circle cx="{ox + 10}" cy="{ly}" r="3" fill="{color}" />\n'
-            f'  <text x="{ox + 26}" y="{ly + 4}" font-size="11" fill="#374151">{label} R</text>\n'
+            f'  <line x1="{ox}" y1="{ly}" x2="{ox + 18}" y2="{ly}" stroke="{color}" stroke-width="3" />\n'
+            f'  <text x="{ox + 24}" y="{ly + 4}" font-size="11" fill="#374151">{_ARM_LABELS[arm]}</text>\n'
         )
-        svg.append(
-            f'  <line x1="{ox}" y1="{ly + 14}" x2="{ox + 20}" y2="{ly + 14}" '
-            f'stroke="{color}" stroke-width="2" stroke-dasharray="6,4" />\n'
-            f'  <rect x="{ox + 7}" y="{ly + 11}" width="6" height="6" fill="{color}" />\n'
-            f'  <text x="{ox + 26}" y="{ly + 18}" font-size="11" fill="#374151">{label} +rel F1</text>\n'
-        )
+    grey = "#6b7280"
+    svg.append(
+        f'  <line x1="{ml}" y1="{ly + 16}" x2="{ml + 18}" y2="{ly + 16}" '
+        f'stroke="{grey}" stroke-width="2" />\n'
+        f'  <circle cx="{ml + 9}" cy="{ly + 16}" r="3" fill="{grey}" />\n'
+        f'  <text x="{ml + 24}" y="{ly + 20}" font-size="11" fill="#374151">recall (exact)</text>\n'
+        f'  <line x1="{ml + 130}" y1="{ly + 16}" x2="{ml + 148}" y2="{ly + 16}" stroke="{grey}" '
+        f'stroke-width="2" stroke-dasharray="6,4" />\n'
+        f'  <rect x="{ml + 136}" y="{ly + 13}" width="6" height="6" fill="{grey}" />\n'
+        f'  <text x="{ml + 154}" y="{ly + 20}" font-size="11" fill="#374151">F1 (exact+rel)</text>\n'
+    )
     svg.append("</svg>\n")
     out_path.write_text("".join(svg), encoding="utf-8")
     run_ids = ", ".join(_K_SWEEP_RUNS.values())
@@ -371,8 +389,9 @@ def render_fig6_cost_per_recovered(sweeps: dict[str, dict[str, Any]], out_path: 
     if not sweeps:
         return
 
-    width, height = 560, 360
-    ml, mr, mt, mb = 90, 30, 50, 55
+    # Sized for one IEEE column (~252pt): at that width 11px text prints at ~8pt.
+    width, height = 340, 240
+    ml, mr, mt, mb = 62, 14, 12, 44
     cw = width - ml - mr
     ch = height - mt - mb
 
@@ -400,9 +419,6 @@ def render_fig6_cost_per_recovered(sweeps: dict[str, dict[str, Any]], out_path: 
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'font-family="system-ui, -apple-system, sans-serif">\n'
         f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
-        f'  <text x="{width / 2}" y="28" font-size="14" font-weight="bold" '
-        f'text-anchor="middle" fill="#111827">'
-        f"Figure 6: Cost per Recovered Triple vs k</text>\n"
     ]
 
     # Axes
@@ -413,13 +429,13 @@ def render_fig6_cost_per_recovered(sweeps: dict[str, dict[str, Any]], out_path: 
         f' y2="{mt + ch}" stroke="#9ca3af" stroke-width="1.5" />\n'
     )
     svg.append(
-        f'  <text x="16" y="{mt + ch / 2}" font-size="11"'
+        f'  <text x="12" y="{mt + ch / 2}" font-size="11"'
         f' fill="#4b5563" text-anchor="middle"'
-        f' transform="rotate(-90,16,{mt + ch / 2})">'
+        f' transform="rotate(-90,12,{mt + ch / 2})">'
         f"tokens / recovered triple</text>\n"
     )
     svg.append(
-        f'  <text x="{ml + cw / 2}" y="{height - 8}" font-size="12" fill="#4b5563" '
+        f'  <text x="{ml + cw / 2}" y="{height - 8}" font-size="11" fill="#4b5563" '
         f'text-anchor="middle">Retry budget k</text>\n'
     )
     # Y ticks
@@ -430,7 +446,7 @@ def render_fig6_cost_per_recovered(sweeps: dict[str, dict[str, Any]], out_path: 
             break
         y = y_pos(val)
         svg.append(
-            f'  <text x="{ml - 8}" y="{y + 4}" font-size="10"'
+            f'  <text x="{ml - 6}" y="{y + 4}" font-size="10"'
             f' text-anchor="end" fill="#4b5563">{val:,}</text>\n'
             f'  <line x1="{ml}" y1="{y}" x2="{ml + cw}" y2="{y}"'
             f' stroke="#e5e7eb" stroke-dasharray="3,3" />\n'
@@ -439,7 +455,7 @@ def render_fig6_cost_per_recovered(sweeps: dict[str, dict[str, Any]], out_path: 
     for k in ks:
         xp = x_pos(k)
         svg.append(
-            f'  <text x="{xp}" y="{mt + ch + 18}" font-size="12"'
+            f'  <text x="{xp}" y="{mt + ch + 16}" font-size="11"'
             f' text-anchor="middle" fill="#4b5563">{k}</text>\n'
         )
 
@@ -463,7 +479,7 @@ def render_fig6_cost_per_recovered(sweeps: dict[str, dict[str, Any]], out_path: 
     for i, arm in enumerate(["targeted", "random", "placebo"]):
         color = _ARM_COLORS[arm]
         label = _ARM_LABELS[arm]
-        ox = ml + cw - 140
+        ox = ml + 12
         oy = ly + i * 18
         svg.append(
             f'  <line x1="{ox}" y1="{oy}" x2="{ox + 18}" y2="{oy}" '
@@ -477,13 +493,27 @@ def render_fig6_cost_per_recovered(sweeps: dict[str, dict[str, Any]], out_path: 
     print(f"Generated {out_path} from {run_ids}")
 
 
-def render_fig1_architecture(out_path: Path) -> None:
-    """Figure 1: VeriKG system architecture — static diagram, no run data needed."""
-    width, height = 720, 420
-    box_w, box_h = 90, 40
-    gap = 20
+def _arrowhead(x: float, y: float, dx: float, dy: float, color: str) -> str:
+    """Filled arrowhead with its tip at (x, y), pointing along the unit vector
+    (dx, dy). Drawn as a polygon because svglib drops SVG <marker> elements."""
+    nx, ny = -dy, dx
+    bx, by = x - 8 * dx, y - 8 * dy
+    return (
+        f'  <polygon points="{x:.1f},{y:.1f} {bx + 4 * nx:.1f},{by + 4 * ny:.1f} '
+        f'{bx - 4 * nx:.1f},{by - 4 * ny:.1f}" fill="{color}" />\n'
+    )
 
-    # Colours
+
+def render_fig1_architecture(out_path: Path) -> None:
+    """Figure 1: VeriKG system architecture — static diagram, no run data needed.
+
+    Matches the method section: both judges (detector, verifier) can reject,
+    a rejection opens a retry chain in one of three arms, and a chain stops on
+    the first of six conditions.
+    """
+    width, height = 720, 272
+    box_w, box_h = 90, 40
+
     fill_main = "#eff6ff"
     fill_retry = "#fef3c7"
     stroke_main = "#2563eb"
@@ -495,110 +525,105 @@ def render_fig1_architecture(out_path: Path) -> None:
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'font-family="system-ui, -apple-system, sans-serif">\n'
         f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
-        f'  <text x="{width / 2}" y="28" font-size="14" font-weight="bold" '
-        f'text-anchor="middle" fill="{text_color}">Figure 1: VeriKG Architecture</text>\n'
     ]
-
-    # Define the arrow marker
-    svg.append(
-        "  <defs>\n"
-        '    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">\n'
-        f'      <polygon points="0 0, 8 3, 0 6" fill="{arrow_color}" />\n'
-        "    </marker>\n"
-        "  </defs>\n"
-    )
 
     # Pipeline boxes in a row
     stages = ["Ingest", "Extract", "Detect", "Verify", "Graph"]
-    y_main = 100
-    positions: dict[str, tuple[float, float]] = {}
+    y_main = 20
+    mid_y = y_main + box_h / 2
+    centre: dict[str, float] = {}
     for i, stage in enumerate(stages):
-        x = 60 + i * (box_w + gap + 20)
-        positions[stage] = (x, y_main)
+        x = 60 + i * 130
+        centre[stage] = x + box_w / 2
         svg.append(
             f'  <rect x="{x}" y="{y_main}" width="{box_w}" height="{box_h}" rx="6" '
             f'fill="{fill_main}" stroke="{stroke_main}" stroke-width="1.5" />\n'
-            f'  <text x="{x + box_w / 2}" y="{y_main + box_h / 2 + 5}" font-size="12" '
+            f'  <text x="{x + box_w / 2}" y="{mid_y + 5}" font-size="12" '
             f'font-weight="600" text-anchor="middle" fill="{text_color}">{stage}</text>\n'
         )
-        # Arrow to next
         if i < len(stages) - 1:
-            ax = x + box_w
+            x1, x2 = x + box_w + 3, x + 130 - 3
             svg.append(
-                f'  <line x1="{ax + 3}" y1="{y_main + box_h / 2}"'
-                f' x2="{ax + gap + 15}" y2="{y_main + box_h / 2}"'
-                f' stroke="{arrow_color}" stroke-width="1.5"'
-                f' marker-end="url(#arrowhead)" />\n'
+                f'  <line x1="{x1}" y1="{mid_y}" x2="{x2 - 6}" y2="{mid_y}"'
+                f' stroke="{arrow_color}" stroke-width="1.5" />\n'
             )
+            svg.append(_arrowhead(x2, mid_y, 1, 0, arrow_color))
+    svg.append(
+        f'  <text x="{centre["Verify"] + 65}" y="{mid_y - 6}" font-size="9" '
+        f'text-anchor="middle" fill="#4b5563">pass</text>\n'
+    )
 
-    # Retry loop: a box below "Verify" with feedback arrows
-    retry_x = positions["Verify"][0] - 30
-    retry_y = y_main + box_h + 70
-    retry_w = box_w + 60
-    retry_h = 120
-
+    # Retry loop, centred under the two judges
+    retry_w, retry_h = 300, 76
+    retry_x = (centre["Detect"] + centre["Verify"]) / 2 - retry_w / 2
+    retry_y = 120
     svg.append(
         f'  <rect x="{retry_x}" y="{retry_y}" width="{retry_w}" height="{retry_h}" rx="8" '
         f'fill="{fill_retry}" stroke="{stroke_retry}" stroke-width="1.5" stroke-dasharray="5,3" />\n'
         f'  <text x="{retry_x + retry_w / 2}" y="{retry_y + 20}" font-size="12" '
-        f'font-weight="bold" text-anchor="middle" fill="{text_color}">Retry Loop</text>\n'
+        f'font-weight="bold" text-anchor="middle" fill="{text_color}">'
+        f"Retry chain (up to k = 3 retries)</text>\n"
     )
-
-    # Three arms inside the retry box
-    arms_data = [("Targeted", "#2563eb"), ("Placebo", "#d97706"), ("Random", "#059669")]
-    arm_y = retry_y + 35
+    arms_data = [("Targeted", "#2563eb"), ("Random", "#059669"), ("Placebo", "#d97706")]
+    arm_w, arm_gap = 88, 8
+    arm_y = retry_y + 34
     for i, (arm_name, arm_color) in enumerate(arms_data):
-        arm_x = retry_x + 12 + i * (retry_w // 3)
+        arm_x = retry_x + 10 + i * (arm_w + arm_gap)
         svg.append(
-            f'  <rect x="{arm_x}" y="{arm_y}" width="{retry_w // 3 - 8}" height="28" rx="4" '
+            f'  <rect x="{arm_x}" y="{arm_y}" width="{arm_w}" height="28" rx="4" '
             f'fill="#ffffff" stroke="{arm_color}" stroke-width="1.2" />\n'
-            f'  <text x="{arm_x + (retry_w // 3 - 8) / 2}" y="{arm_y + 18}" font-size="10" '
+            f'  <text x="{arm_x + arm_w / 2}" y="{arm_y + 18}" font-size="11" '
             f'text-anchor="middle" fill="{arm_color}">{arm_name}</text>\n'
         )
 
-    # Arrow: Verify -> Retry (rejected)
-    vx, vy = positions["Verify"]
+    # Either judge can reject: Detect -> retry, Verify -> retry
+    for judge in ("Detect", "Verify"):
+        cx = centre[judge]
+        svg.append(
+            f'  <line x1="{cx}" y1="{y_main + box_h + 3}" x2="{cx}" y2="{retry_y - 9}"'
+            f' stroke="{stroke_retry}" stroke-width="1.5" />\n'
+        )
+        svg.append(_arrowhead(cx, retry_y - 3, 0, 1, stroke_retry))
     svg.append(
-        f'  <line x1="{vx + box_w / 2}" y1="{vy + box_h}"'
-        f' x2="{retry_x + retry_w / 2}" y2="{retry_y}"'
-        f' stroke="{stroke_retry}" stroke-width="1.5"'
-        f' marker-end="url(#arrowhead)" />\n'
-        f'  <text x="{vx + box_w / 2 + 10}" y="{vy + box_h + 30}"'
-        f' font-size="10" fill="#92400e">rejected</text>\n'
+        f'  <text x="{retry_x + retry_w / 2}" y="{(y_main + box_h + retry_y) / 2 + 4}" '
+        f'font-size="10" text-anchor="middle" fill="#92400e">rejected + reason</text>\n'
     )
 
-    # Arrow: Retry -> Extract (re-extract)
-    ex, ey = positions["Extract"]
+    # Retry -> Extract (re-extract), entering Extract from below
+    ex = centre["Extract"]
+    sy = retry_y + retry_h / 2
     svg.append(
-        f'  <path d="M {retry_x},{retry_y + retry_h / 2} '
-        f"C {retry_x - 60},{retry_y + retry_h / 2} "
-        f'{ex - 30},{ey + box_h + 40} {ex + box_w / 2},{ey + box_h}" '
-        f'fill="none" stroke="{stroke_retry}" stroke-width="1.5" stroke-dasharray="5,3" '
-        f'marker-end="url(#arrowhead)" />\n'
-        f'  <text x="{ex - 30}" y="{ey + box_h + 55}" font-size="10" fill="#92400e">re-extract</text>\n'
+        f'  <path d="M {retry_x},{sy} C {ex},{sy} {ex},{retry_y - 10} {ex},{y_main + box_h + 11}" '
+        f'fill="none" stroke="{stroke_retry}" stroke-width="1.5" stroke-dasharray="5,3" />\n'
+    )
+    svg.append(_arrowhead(ex, y_main + box_h + 3, 0, -1, stroke_retry))
+    svg.append(
+        f'  <text x="{ex - 8}" y="{retry_y + 4}" font-size="10" text-anchor="end" '
+        f'fill="#92400e">re-extract</text>\n'
     )
 
-    # Four terminations below retry box
-    terms = ["Accepted", "Budget\nexhausted", "No change", "Oscillation"]
-    term_y = retry_y + retry_h + 30
+    # Six stop conditions below the retry box
+    terms = ["Accepted", "Withdrawn", "Budget\nexhausted", "No change", "Oscillation", "Duplicate\nrequest"]
+    term_w, term_gap, term_h = 88, 6, 30
+    row_w = len(terms) * term_w + (len(terms) - 1) * term_gap
+    row_x = width / 2 - row_w / 2
+    term_y = retry_y + retry_h + 32
+    svg.append(
+        f'  <text x="{width / 2}" y="{term_y - 9}" font-size="10" '
+        f'text-anchor="middle" fill="#4b5563">a chain stops at the first of:</text>\n'
+    )
     for i, term in enumerate(terms):
-        tx = retry_x - 20 + i * (retry_w + 40) // 4
+        tx = row_x + i * (term_w + term_gap)
         lines = term.split("\n")
         svg.append(
-            f'  <rect x="{tx}" y="{term_y}" width="{(retry_w + 40) // 4 - 8}" height="32" rx="4" '
+            f'  <rect x="{tx}" y="{term_y}" width="{term_w}" height="{term_h}" rx="4" '
             f'fill="#f3f4f6" stroke="#9ca3af" stroke-width="1" />\n'
         )
-        if len(lines) == 1:
+        first_y = term_y + term_h / 2 + 4 - (len(lines) - 1) * 6
+        for j, line in enumerate(lines):
             svg.append(
-                f'  <text x="{tx + (retry_w + 40) // 8 - 4}" y="{term_y + 20}" font-size="9" '
-                f'text-anchor="middle" fill="#4b5563">{lines[0]}</text>\n'
-            )
-        else:
-            svg.append(
-                f'  <text x="{tx + (retry_w + 40) // 8 - 4}" y="{term_y + 14}" font-size="9" '
-                f'text-anchor="middle" fill="#4b5563">{lines[0]}</text>\n'
-                f'  <text x="{tx + (retry_w + 40) // 8 - 4}" y="{term_y + 26}" font-size="9" '
-                f'text-anchor="middle" fill="#4b5563">{lines[1]}</text>\n'
+                f'  <text x="{tx + term_w / 2}" y="{first_y + j * 12}" font-size="10" '
+                f'text-anchor="middle" fill="#4b5563">{line}</text>\n'
             )
 
     svg.append("</svg>\n")
@@ -623,6 +648,25 @@ def main() -> None:
 
     # Architecture diagram (static, no run data)
     render_fig1_architecture(FIGURES_DIR / "fig1_architecture.svg")
+
+    export_pdfs(sorted(FIGURES_DIR.glob("*.svg")))
+
+
+def export_pdfs(svg_paths: list[Path]) -> None:
+    """Write a PDF beside each SVG, for \\includegraphics under pdflatex."""
+    try:
+        from reportlab import rl_config
+        from reportlab.graphics import renderPDF
+        from svglib.svglib import svg2rlg
+    except ImportError:
+        print("svglib not installed; PDFs not refreshed. Run `make figures`.")
+        return
+    # Without this reportlab stamps the time and a random id into every PDF,
+    # so each regeneration would show up as a diff.
+    rl_config.invariant = True
+    for svg in svg_paths:
+        renderPDF.drawToFile(svg2rlg(str(svg)), str(svg.with_suffix(".pdf")))
+        print(f"Exported {svg.with_suffix('.pdf').name}")
 
 
 if __name__ == "__main__":

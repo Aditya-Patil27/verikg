@@ -76,7 +76,7 @@ detector-eval:  ## Score the Kaggle detector against dev gold -> runs/detector_e
 	uv run python scripts/eval_detector.py --force
 
 figures:  ## Regenerate every figure in the paper from runs/*/results.json
-	uv run python scripts/make_figures.py
+	uv run --with svglib python scripts/make_figures.py
 
 tables:  ## Regenerate every table in the paper from run data
 	uv run python scripts/make_tables.py
