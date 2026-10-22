@@ -146,8 +146,8 @@ have enough to work on.
   09-22 were launched without it. They scored 21.9% against v2's 38.0% — a 44% apparent
   collapse that was entirely the prompt. Caught before any of it reached a slide. Both
   runs are excluded from every table here.
-- **The verifier and the prompts used different word lists.** 92% of triples were
-  wrongly rejected. Fixed, with a test that stops it coming back.
+- **The verifier and the prompts used different word lists.** 95% of triples were
+  rejected (304 of 321 on dev, 115 of them correct; `run_2026_10_22_f73f70`). Fixed, with a test that stops it coming back.
 - **The scorer counted rejected attempts too**, which hid the recall drop. Found before
   reporting any number from it.
 

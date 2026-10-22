@@ -270,8 +270,8 @@ The plan asked one question by Sep 22: "Does targeted retry beat random?"
 
 We caught three bugs before they reached a slide:
 
-- The verifier and the prompt used **different word lists**, so 92% of facts were
-  wrongly rejected. Fixed, with a test that stops it coming back.
+- The verifier and the prompt used **different word lists**, so 95% of facts were
+  rejected (304 of 321 on dev, 115 of them correct; `run_2026_10_22_f73f70`). Fixed, with a test that stops it coming back.
 - The scorer counted **rejected** tries as output. Fixed.
 - Two runs used the **old prompt** by mistake. They are excluded, and v2 is now
   the default.
