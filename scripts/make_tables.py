@@ -28,6 +28,12 @@ B0_RUN = "run_2026_09_21_dc7bbb"
 TARGETED_T05 = "run_2026_09_21_ce3aba"
 RANDOM_T05 = "run_2026_09_21_842e0b"
 
+# Frozen test split, touch 1 of 2 (same settings as the dev runs above)
+TEST_TARGETED = "run_2026_10_22_bb2cf2"
+TEST_RANDOM = "run_2026_10_22_a0e320"
+TEST_PLACEBO = "run_2026_10_22_9c2b00"
+TEST_B0 = "run_2026_10_22_e99a78"
+
 COMMAND = "uv run python scripts/make_tables.py"
 
 
@@ -742,6 +748,54 @@ def gen_router() -> None:
     _write("router", tex, md)
 
 
+def gen_test() -> None:
+    """Table tab:test: the frozen test split, per arm.
+
+    Failures and recoveries from runs/router_test.json (it counts the root a format
+    repair opens, which results.json's n_failed_attempt0 leaves out); tokens per
+    recovery from results.json; gold match and blank types from vsh.json.
+    """
+    router_path = RUNS_DIR / "router_test.json"
+    b0 = _load(TEST_B0, "eval_pair_match.json")
+    if not router_path.exists() or b0 is None:
+        print("  test: skipped (no runs/router_test.json or test B0 eval_pair_match.json)")
+        return
+    with open(router_path, encoding="utf-8") as f:
+        policies: dict[str, Any] = json.load(f)["policies"]
+
+    def f1_cell(ev: dict[str, Any]) -> str:
+        f1 = ev["matchers"]["exact"]["f1"]
+        return f"{_num(f1['value'])} [{_num(f1['ci_low'])}, {_num(f1['ci_high'])}]"
+
+    rows = [["B0 (no retry)", "---", "---", f1_cell(b0), "---", "---"]]
+    ids = [TEST_B0]
+    for label, run_id, arm in (
+        ("Targeted", TEST_TARGETED, "targeted"),
+        ("Random", TEST_RANDOM, "random"),
+        ("Placebo", TEST_PLACEBO, "placebo"),
+    ):
+        res, ev, vsh = (_load(run_id, f) for f in ("results.json", "eval_pair_match.json", "vsh.json"))
+        if res is None or ev is None or vsh is None:
+            continue
+        pol = policies[f"uniform:{arm}"]
+        n_rec = res["n_recovered"]
+        tokens = res["extra_input_tokens"] + res["extra_output_tokens"]
+        rows.append(
+            [
+                label,
+                f"{pol['n_recovered']}/{pol['n_failures']}",
+                f"{tokens / n_rec:,.0f}" if n_rec else "---",
+                f1_cell(ev),
+                f"{vsh['gold_match']['exact']['recovered']['matched']}/{n_rec}",
+                f"{n_rec - vsh['blank_type']['n_recovered']}/{n_rec}",
+            ]
+        )
+        ids.append(run_id)
+
+    header = "Arm & Recovered & Tok/recov. & F1 [95\\% CI] & Gold & Typed"
+    _write_both("test", ids, "@{}lrrcrr@{}", header, rows)
+
+
 RECALL_ROWS = [
     ("B0", B0_RUN),
     ("Targeted", TARGETED_RUN),
@@ -863,6 +917,7 @@ def main() -> None:
     gen_convergence()
     gen_vsh()
     gen_router()
+    gen_test()
     gen_recall_ceiling()
     gen_detector()
 

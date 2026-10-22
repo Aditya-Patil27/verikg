@@ -55,7 +55,9 @@
 % Sources: runs/run_2026_09_21_46af21, run_2026_09_23_8ef2d8,
 % run_2026_09_23_3ba913 (t=0); run_2026_09_21_ce3aba, run_2026_09_21_842e0b
 % (t=0.5): results.json, chains.jsonl, vsh.json (gold match, typed
-% recoveries); runs/detector_eval.json.
+% recoveries); runs/detector_eval.json. Test split: run_2026_10_22_bb2cf2,
+% run_2026_10_22_a0e320, run_2026_10_22_9c2b00 (results.json, vsh.json);
+% runs/paired_test.json.
 Large language models (LLMs) can extract relation triples from
 biomedical abstracts, and a schema verifier can reject triples that
 break its rules.
@@ -82,8 +84,12 @@ repairs.
 The zero-shot NLI detector ranks first-try triples no better than
 chance against BioRED gold (AUROC 0.48, 95\% CI [0.40, 0.55]); a
 fine-tuned PubMedBERT detector reaches 0.63 in offline rescoring.
-All results are on the dev split; the frozen test split has not been
-run.
+One run on the frozen test split (30~failures) replicates the main
+result: targeted retry and resampling each repair 14, targeted at
+about half the tokens per repair (3.7K vs.\ 7.4K), both beat placebo
+(4), and graph quality does not differ.
+The dev gold-match gap does not replicate: on test, 6 of the 14
+targeted repairs match a BioRED relation.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -175,11 +181,15 @@ We make four contributions:
         repair (2.0K vs.\ 5.5K); at a stricter detector threshold
         resampling repairs more (42 vs.\ 29 of~88) at a higher token
         cost per repair.
+        One run on the frozen test split replicates the recovery tie,
+        the token gap and the placebo gap (Section~\ref{sec:test}).
   \item Evidence that acceptance by this verifier is not correctness.
-        Few repairs match a BioRED relation, and many keep a blank
-        entity type, which the verifier accepts without a type check.
+        On dev, few repairs match a BioRED relation, and many keep a
+        blank entity type, which the verifier accepts without a type
+        check.
         When both types are required, the targeted lead on unknown
         relations disappears (6 vs.\ 7 accepted).
+        On test, the gold-match gap does not replicate.
   \item A negative result for one detector setting.
         The zero-shot NLI detector (DeBERTa-v3-base-mnli-fever-anli, one
         hypothesis template) ranks first-try triples no better than
@@ -542,8 +552,9 @@ Splits follow BioRED's own partition: train~400, dev~100, test~100
 The dev split contains 1{,}162 reference relations (about
 11.6~per abstract); one relates an entity to itself and is excluded,
 leaving 1{,}161 for scoring.
-All tuning and all numbers reported in this paper use the dev split
-only.
+All tuning used the dev split only.
+Every number in this paper is a dev number unless it is marked as
+test; the test results are in Section~\ref{sec:test}.
 
 \textbf{Frozen settings and the test split.}
 Before any test-split run we froze: the extraction prompt
@@ -555,8 +566,10 @@ The pre-specified test analyses are the tables of
 Section~\ref{sec:results} plus the paired comparisons of
 Section~\ref{sec:repair}, the per-reason split, the
 type-required rescoring and the gold match of recoveries.
-The test split may be touched at most twice; it has not been run, and
-every number below is a dev number.
+The test split may be touched at most twice.
+We ran it once, with these settings (Section~\ref{sec:test}).
+The held-out router check of Section~\ref{sec:policy} was added after
+the freeze and was not pre-specified.
 
 \subsection{Systems Compared}
 
@@ -1030,6 +1043,81 @@ attempt (Figure~\ref{fig:cost}).
   \label{fig:cost}
 \end{figure}
 
+\subsection{The Frozen Test Split}
+\label{sec:test}
+% Sources: run_2026_10_22_e99a78 (B0), run_2026_10_22_bb2cf2 (targeted),
+% run_2026_10_22_a0e320 (random), run_2026_10_22_9c2b00 (placebo):
+% results.json, eval_pair_match.json, vsh.json, regressions.json;
+% runs/paired_test.json (scripts/score_paired.py); runs/router_test.json
+% (scripts/score_router.py). Table from scripts/make_tables.py (gen_test).
+
+We ran the frozen settings once on the 100~test abstracts (the first of
+the two allowed touches).
+B0 produced 326~triples against 1{,}163 reference relations, and the
+verifier rejected~29.
+One more passage's first answer was malformed; its format repair was
+rejected too, so the retry arms start from 30~failures
+(Table~\ref{tab:test}).
+
+\begin{table}[t]
+  \centering
+  \caption{The frozen test split at $t{=}0$, $k{=}3$ ($n{=}30$ failures,
+  100~passages).
+  F1: exact pair matcher, 95\% passage bootstrap CI.
+  Gold: recoveries that match a BioRED relation (exact).
+  Typed: recoveries with both entity types filled in.
+  Source: \texttt{runs/router\_test.json} (recovered), and each run's
+  \texttt{results.json}, \texttt{eval\_pair\_match.json} and
+  \texttt{vsh.json}: \texttt{run\_2026\_10\_22\_e99a78} (B0),
+  \texttt{run\_2026\_10\_22\_bb2cf2}, \texttt{run\_2026\_10\_22\_a0e320},
+  \texttt{run\_2026\_10\_22\_9c2b00}.}
+  \label{tab:test}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \InputIfFileExists{tables/test.tex}{}{%
+  \begin{tabular}{@{}lrrcrr@{}}
+    \toprule
+    Arm & Recovered & Tok/recov. & F1 [95\% CI] & Gold & Typed \\
+    \midrule
+    B0 (no retry) & --- & --- & 19.9 [13.9, 26.3] & --- & --- \\
+    Targeted & 14/30 & 3,734 & 19.9 [13.7, 26.6] & 6/14 & 9/14 \\
+    Random & 14/30 & 7,391 & 19.7 [13.5, 26.4] & 4/14 & 6/14 \\
+    Placebo & 4/30 & 19,666 & 19.4 [13.2, 26.3] & 1/4 & 1/4 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\textbf{What replicates.}
+Targeted retry and random resampling each recover 14 of~30.
+They again fix different failures: each recovers 7 that the other
+does not (McNemar $p{=}1$; \texttt{runs/paired\_test.json}).
+Targeted retry spends about half the tokens per recovery (3{,}734 vs.\
+7{,}391).
+Paired over the failures, it uses 51{,}204 fewer tokens (95\% CI
+[28{,}973, 79{,}907]).
+Placebo recovers~4.
+Unlike on dev, both arms now beat placebo significantly (McNemar
+$p{=}0.013$ for targeted, $p{=}0.021$ for random).
+The per-reason split also holds (\texttt{regressions.json}).
+For \texttt{RELATION\_UNKNOWN} ($n{=}16$), targeted recovers 10 and
+random~4.
+For \texttt{RANGE\_VIOLATION} ($n{=}11$), random recovers 7 and
+targeted~2.
+Quality does not differ: exact F1 is 19.4--19.9 in every arm and 19.9
+for B0, with intervals about 13~points wide.
+
+\textbf{What does not replicate.}
+On dev, only 3 of the 20 targeted recoveries matched a BioRED
+relation.
+On test, 6 of~14 do (42.9\%, 95\% CI [16.7, 72.7]), against 39.1\% for
+first-try triples; random's figure is 4 of~14 (\texttt{vsh.json}).
+Requiring both entity types leaves 9 targeted and 6 random recoveries,
+where dev left 6 and~11.
+Both counts are small, and the direction flips between splits.
+So neither split settles which arm repairs closer to gold, or which
+keeps its types.
+
 % =========================================================================
 \section{Analysis}
 \label{sec:analysis}
@@ -1261,6 +1349,24 @@ That needs the choice made on one set of passages and scored on
 another.
 None of these counts is statistically significant ($n{=}27$).
 
+\textbf{The dev router, held out on test.}
+This check was added after the freeze; it was not pre-specified.
+We scored the dev router on the test failures (\texttt{held\_out} in
+\texttt{runs/router\_test.json}).
+It covers 27 of the 30.
+The other 3 have root reasons that never occurred on dev
+(2~\texttt{DOMAIN\_VIOLATION}, 1~\texttt{ENTITY\_TYPE\_INVALID}).
+On those 27 it recovers 17, against 12 for uniform targeted retry and
+11 for uniform random.
+Against random the gap is significant: 6 failures only the router
+recovers, none only random (McNemar $p{=}0.031$).
+Against targeted it is not: 6 router-only, 1 targeted-only
+($p{=}0.125$).
+It spends 59{,}708 tokens, between targeted (44{,}586) and random
+(92{,}439).
+So routing by reason holds up on new passages, but on 27~failures its
+gain over targeted retry alone is not significant.
+
 \textbf{Placebo cascades.}
 No root failure is an entity-type error: the 27 roots are
 \texttt{RELATION\_UNKNOWN} or \texttt{RANGE\_VIOLATION}.
@@ -1397,10 +1503,13 @@ of the current evaluation.
     It was cut for time.
     Results may not transfer outside biomedicine.
 
-  \item \textbf{Test split not yet run.}
-    All numbers are dev-only.
-    A single final run on the frozen test split is planned but has not
-    been done.
+  \item \textbf{One test run, few failures.}
+    The test split was run once (Section~\ref{sec:test}), and it has
+    only 30~failures.
+    Differences of a few recoveries are within noise there, and two dev
+    findings (the gold-match gap and the type-required counts) flip on
+    test.
+    Every other number is a dev number.
 
   \item \textbf{Zero-shot detector in the loop.}
     Every pipeline run uses the zero-shot detector, which is inert at
@@ -1457,6 +1566,9 @@ repair instruction.
 On 100~BioRED dev abstracts, reason-coded retry recovers 20 of
 27~real failures in 32~model calls, matching the recovery count of
 blind resampling (45~calls) in 29\% fewer calls ($n{=}27$).
+One run on the frozen test split replicates this: 14 of~30 each, at
+about half the tokens per recovery, against 4 for placebo
+(Section~\ref{sec:test}).
 A placebo arm that says only ``rejected'' recovers just~5, showing that
 the stated reason and its repair hint, not the extra budget, do the
 work.
@@ -1471,6 +1583,8 @@ Three findings qualify this result.
 First, a recovery is not a correct triple.
 Only 15\% of targeted recoveries match a gold relation, against 40\%
 of first-try accepted triples (Section~\ref{sec:gaming}).
+This gap is a dev result: on test, 6 of~14 targeted recoveries match
+gold (Section~\ref{sec:test}).
 14 of the 20 targeted recoveries carry a blank entity type, which the
 verifier does not check.
 But 11 of those types were already blank before the retry; the retry
@@ -1481,6 +1595,8 @@ random resampling more \texttt{RANGE\_VIOLATION} ones.
 A per-reason router recovers 24 of~27, but it was chosen in-sample, so
 this is an upper bound, not a deployable policy ($n{=}27$;
 Section~\ref{sec:policy}).
+Held out on test, it recovers 17 of the 27~failures it covers, against
+12 for targeted retry alone; that gap is not significant.
 Third, retry is not where recall is lost.
 Of the 1{,}040 gold relations the targeted run misses, only 42 have
 both entities present.
@@ -1497,8 +1613,9 @@ loop more room to separate targeted from random retry.
 Second, per-reason retry policies: the data suggest that resampling
 may be better for \texttt{RANGE\_VIOLATION}, while targeted retry
 dominates for \texttt{RELATION\_UNKNOWN} ($n{=}27$).
-The router of Section~\ref{sec:policy} must be chosen on one set of
-passages and scored on another before it can be claimed.
+Held out on test, the router of Section~\ref{sec:policy} beats random
+resampling but not targeted retry alone; a larger failure pool is
+needed before it can be claimed.
 Third, the budget sweep of Figure~\ref{fig:ksweep} should be repeated
 on a larger failure pool: on 27~failures a third attempt added two
 recoveries for random retry and no recall in any arm.
@@ -1508,7 +1625,8 @@ passes; this would also reject the 32.7\% of first-try accepted
 triples that lack one (Section~\ref{sec:gaming}).
 And the extractor should state more triples, since retry cannot reach
 86.0\% of gold relations (Section~\ref{sec:recall-decomp}).
-Finally, the frozen test split should be run exactly once.
+Finally, one of the two allowed test touches remains; it should be
+spent only on a configuration frozen on dev.
 
 % =========================================================================
 
