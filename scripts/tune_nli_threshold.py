@@ -10,6 +10,8 @@ that fits it. The pair-only exact F1 is printed next to it.
 Tune on dev ONLY (configs/base.yaml). Gold is read through verikg.eval, never by
 the pipeline (ADR-007): this script picks a config value; the run never sees gold.
 
+Writes the whole grid to runs/<run>/nli_sweep.json for the paper table.
+
 usage: uv run python scripts/tune_nli_threshold.py runs/<dev run with detect + verify>
 """
 
@@ -110,9 +112,11 @@ def main() -> None:
     )
     print(f"{'t':>6} {'kept':>5}   exact+rel P / R / F1       exact P / R / F1")
     best: tuple[float, float] | None = None
+    grid_rows: list[dict[str, object]] = []
     for t in GRID:
         kept = kept_at(t)
         rel_m, pair_m = rates(kept, RELATION_TYPES), rates(kept, None)
+        grid_rows.append({"t": t, "kept": len(kept), "exact+rel": rel_m, "exact": pair_m})
         row = "  ".join(
             " / ".join(f"{(m[k] or 0) * 100:5.1f}" for k in ("pair_precision", "relation_recall", "f1"))
             for m in (rel_m, pair_m)
@@ -123,6 +127,21 @@ def main() -> None:
             best = (t, score)
     assert best is not None
     print(f"\nbest exact+rel F1 on dev: t={best[0]} (F1 {best[1] * 100:.1f})")
+
+    # The paper's sweep table (scripts/make_tables.py) is built from this file.
+    report = {
+        "metric": "nli_threshold_sweep.v1",
+        "derived_from": run.name,
+        "split": split,
+        "threshold_used": used,
+        "n_attempt0": len(first),
+        "n_verifier_fail": len(verify_fail),
+        "grid": grid_rows,
+        "best_threshold": best[0],
+    }
+    out_path = run / "nli_sweep.json"
+    out_path.write_bytes(orjson.dumps(report, option=orjson.OPT_INDENT_2))
+    print(f"wrote {out_path}")
 
 
 if __name__ == "__main__":

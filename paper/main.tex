@@ -171,7 +171,7 @@ We make four contributions:
         reason names the fix (unknown relation), resampling leads when
         the triple or its evidence must change (type violation;
         unsupported span).
-        At temperature~0 targeted retry spends fewer tokens per accepted
+        At detector threshold~0 targeted retry spends fewer tokens per accepted
         repair (2.0K vs.\ 5.5K); at a stricter detector threshold
         resampling repairs more (42 vs.\ 29 of~88) at a higher token
         cost per repair.
@@ -338,7 +338,8 @@ FEVER's evidence-versus-claim structure matches our task
 shape~\cite{thorne2018fever}.
 
 The detector outputs $P(\text{entailment})$.
-A triple passes when this score exceeds a configurable threshold~$t$.
+A triple passes when this score is at least a configurable
+threshold~$t$.
 On the dev split, a grid sweep over~$t$
 (\texttt{scripts/tune\_nli\_threshold.py}, on
 \texttt{run\_2026\_09\_21\_46af21}) found no threshold above~0 that
@@ -403,7 +404,11 @@ In the $t{=}0$ dev runs, only two verifier codes fired:
 The verifier and the extraction prompt share one vocabulary, enforced
 by a unit test.
 An earlier version (\texttt{umls.v1.yaml}) shared almost none of the
-prompt's vocabulary, causing 92\% of triples to be wrongly rejected.
+prompt's vocabulary.
+Re-run on the same 321 first-try dev triples, it rejects 304 (95\%),
+including 115 of the 122 that match gold; the current file rejects 27,
+4 of them gold-matching
+(\texttt{run\_2026\_10\_22\_f73f70} against \texttt{run\_2026\_09\_21\_46af21}).
 This was found and fixed before any number reached a report.
 
 \subsection{Retry Controller}
@@ -584,6 +589,7 @@ We therefore report exact and contains side by side.
 \end{table}
 
 \subsection{Cost}
+\label{sec:cost}
 
 All runs use a free-tier LLM (Groq \texttt{gpt-oss-120b}), so monetary
 cost is always zero.
@@ -623,10 +629,26 @@ random run at threshold~0.5 (\texttt{run\_2026\_09\_21\_842e0b}).
 \section{Results}
 \label{sec:results}
 
-All numbers: dev split, 100~passages, prompt~v2, detector
-threshold~0.0.
-Each system is scored on the triples it actually keeps.
-$n{=}27$ first-try failures across all retry arms.
+Unless a subsection says otherwise, all numbers are on the dev split
+(100~passages, extraction prompt~v2) at detector threshold $t{=}0$.
+Each system is scored on the triples it keeps.
+At $t{=}0$ every retry arm starts from the same 27 first-try failures;
+Section~\ref{sec:convergence} repeats the targeted--random comparison
+at $t{=}0.5$, where there are 88.
+
+\textbf{Paired tests.}
+The arms share their first-try output, so each failure can be matched
+across runs by its content (passage, triple, entity types and span).
+All 27 failures at $t{=}0$, and all 88 at $t{=}0.5$, match
+(\texttt{runs/paired.json}).
+For each pair of arms we report three things: a 95\% bootstrap
+interval for the difference in total calls or tokens, resampling
+passages (1{,}000 resamples); a two-sided sign test on the per-failure
+difference in calls; and an exact McNemar test on which failures each
+arm recovers.
+The failures sit in only 18 of the 100~passages at $t{=}0$ and 50 at
+$t{=}0.5$, so the bootstrap has few independent units, and its
+intervals should be read as rough.
 
 \subsection{Ablation Ladder}
 
@@ -636,34 +658,47 @@ Table~\ref{tab:ablation} shows all seven configurations.
   \centering
   \caption{Ablation ladder on BioRED dev (100 passages, $n{=}321$
   first-try triples, $n{=}27$ failures).
-  All intervals overlap; no arm is statistically distinguishable.
-  Source: \texttt{run\_2026\_09\_21\_46af21} (A0--A4 targeted),
-  \texttt{run\_2026\_09\_23\_8ef2d8} (A4-random),
-  \texttt{run\_2026\_09\_23\_3ba913} (A4-placebo).}
+  P, R, F1: exact matcher, \%, with a 95\% passage-bootstrap interval
+  for F1.
+  Cont.: F1 under the looser contains matcher, an upper bound; it is
+  scored only on full runs (---).
+  Exact precision is over distinct entity pairs, so A2's 39.7 differs
+  from the 40.1\% of its 294 triples that match gold
+  (Section~\ref{sec:gaming}).
+  Source: \texttt{ablations.json} and \texttt{eval\_pair\_match.json} of
+  \texttt{run\_2026\_09\_21\_46af21} (A0--A4 targeted),
+  \texttt{run\_2026\_09\_23\_8ef2d8} (A4-random) and
+  \texttt{run\_2026\_09\_23\_3ba913} (A4-placebo); A0's contains F1 is
+  scored on the B0 run, \texttt{run\_2026\_09\_21\_dc7bbb}.}
   \label{tab:ablation}
+  \resizebox{\columnwidth}{!}{%
   \InputIfFileExists{tables/ablation.tex}{}{%
-  \begin{tabular}{@{}lrcccc@{}}
+  \begin{tabular}{@{}lrcccrr@{}}
     \toprule
-    Arm & Kept & Prec. & Rec. & F1 & +rel F1 \\
+    Arm & Kept & P & R & F1 [95\% CI] & Cont. & +rel F1 \\
     \midrule
-    A0 (= B0)         & 321 & 37.6 & 10.5 & 16.4 & 12.2 \\
-    A1 + detector      & 321 & 37.6 & 10.5 & 16.4 & 12.2 \\
-    A2 + verifier      & 294 & 39.7 & 10.1 & 16.1 & 12.4 \\
-    A3 + both          & 294 & 39.7 & 10.1 & 16.1 & 12.4 \\
-    \textbf{A4 targeted} & 314 & 38.1 & 10.4 & 16.4 & \textbf{12.7} \\
-    A4-random          & 314 & 38.1 & 10.4 & 16.4 & 12.6 \\
-    A4-placebo         & 299 & 39.4 & 10.2 & 16.3 & 12.6 \\
+    A0 (= B0)       & 321 & 37.6 & 10.5 & 16.4 [12.2, 20.9] & 29.6 & 12.2 \\
+    A1 + detector   & 321 & 37.6 & 10.5 & 16.4 [12.2, 20.9] & 29.6 & 12.2 \\
+    A2 + verifier   & 294 & 39.7 & 10.1 & 16.1 [11.8, 20.5] & ---  & 12.4 \\
+    A3 + both       & 294 & 39.7 & 10.1 & 16.1 [11.8, 20.5] & ---  & 12.4 \\
+    A4 targeted     & 314 & 38.1 & 10.4 & 16.4 [12.2, 20.8] & 29.3 & 12.7 \\
+    A4-random       & 314 & 38.1 & 10.4 & 16.4 [12.2, 20.8] & 29.8 & 12.6 \\
+    A4-placebo      & 299 & 39.4 & 10.2 & 16.3 [12.1, 20.6] & 28.5 & 12.6 \\
     \bottomrule
   \end{tabular}%
-  }
+  }}
 \end{table}
 
-Two rows deserve attention.
-A0 and A1 are identical to the decimal, as are A2 and A3.
-At its tuned threshold the detector rejects zero triples: it is an
-inert component.
-A4~targeted and A4-random differ by 0.1~points on a metric whose 95\%
-interval is ${\pm}4$~points.
+Two pairs of rows are identical.
+A0 and A1 match to the decimal, as do A2 and A3: at threshold~0 the
+detector rejects nothing.
+A1's contains F1 equals A0's for the same reason.
+The verifier (A2) removes 27 triples and moves F1 by 0.3~points.
+Retry puts most of them back.
+Among the three A4 arms, exact F1 differs by at most 0.1~points and
++rel F1 by 0.1, against intervals about 8~points wide.
+We detect no difference in graph quality between the arms; this data
+cannot rule out a difference smaller than a few points.
 
 \subsection{Repair Mechanism}
 \label{sec:repair}
@@ -699,8 +734,8 @@ exhausts its budget (8), and 5~more oscillate.
 
 Two claims follow, and the placebo arm is what separates them.
 First, a bare failure notice does not help: it traps the model.
-Second, the reason code converts that trap into a repair, and it is the
-cheapest route.
+Second, the reason code and its repair hint convert that trap into a
+repair, and they are the cheapest route.
 Targeted retry does \emph{not} produce a better graph than resampling:
 the F1~columns in Table~\ref{tab:ablation} are tied.
 It produces the same graph for less model time.
@@ -746,14 +781,18 @@ the reason tells the model which part is wrong, and the guidance lists
 the allowed relations.
 For \texttt{RANGE\_VIOLATION}, random resampling did better (7~vs.~3).
 Resampling re-reads the whole abstract, so its ``fix'' can be a
-different triple from the same sentence; targeted retry often withdrew
-the triple (2~cases) or gave an unusable answer (4~cases).
+different triple from the same sentence.
+Of the 7 targeted chains that failed, 2 withdrew the triple, 4 stopped
+on a duplicate request and 1 oscillated.
 This suggests a future direction: choose the retry style per reason.
 
-A caveat: some recoveries passed only because the model left an entity
-type blank, which the verifier does not check.
-This occurred 3~times for targeted, 4 for random and 3 for placebo.
+A caveat: some recoveries passed only because the retry blanked an
+entity type, which the verifier then does not check.
+The retry itself blanked a type 3~times for targeted, 4 for random and
+3 for placebo (\texttt{n\_type\_dropped}).
 Without those, the counts are 17, 16 and~2.
+Other recoveries kept a type that was already blank
+(Section~\ref{sec:gaming}).
 The picture does not change.
 
 \subsection{Detector Threshold Sweep}
@@ -763,9 +802,10 @@ The picture does not change.
   \centering
   \caption{Detector threshold sweep on dev, $n{=}294$ triples
   post-verifier.
-  F1 falls monotonically.
-  Source: \texttt{scripts/tune\_nli\_threshold.py} on
-  \texttt{run\_2026\_09\_21\_46af21}.}
+  Five of the 17 grid thresholds; F1 is highest at $t{=}0$ on the full
+  grid.
+  Source: \texttt{nli\_sweep.json} of \texttt{run\_2026\_09\_21\_46af21}
+  (\texttt{scripts/tune\_nli\_threshold.py}).}
   \label{tab:sweep}
   \InputIfFileExists{tables/sweep.tex}{}{%
   \begin{tabular}{@{}rrccc@{}}
@@ -782,13 +822,18 @@ The picture does not change.
   }
 \end{table}
 
-F1 falls monotonically as the threshold rises.
-Precision rises from 30.9\% to a peak of 34.4\%, while recall falls
-from 7.8\% to 2.9\%.
+On the full 17-point grid, no threshold above~0 beats the F1 of
+$t{=}0$ ($t{=}0.001$ keeps the same 294 triples).
+F1 falls almost steadily as the threshold rises, with small upticks of
+at most 0.1~points.
+Precision rises from 30.9\% to a peak of 36.2\% at $t{=}0.95$ (not in
+the table), while recall falls from 7.8\% to 2.9\%.
 Every operating point costs more recall than it buys precision, so the
 best thing this detector can do is nothing.
 At $t{=}0.5$, the detector rejected correct and incorrect triples at
-nearly the same rate.
+nearly the same rate: 24 of the 118 gold-matching triples (20\%) and
+37 of the other 176 (21\%) (first-try counts in \texttt{vsh.json} of
+\texttt{run\_2026\_09\_21\_46af21} and \texttt{run\_2026\_09\_21\_ce3aba}).
 
 This is a real result, not a failure to get one.
 Zero-shot NLI does not discriminate grounded from ungrounded biomedical
@@ -839,6 +884,7 @@ It rejects 27~triples, retry recovers 20 of them, and it is the only
 judge contributing anything.
 
 \subsection{Why Targeted and Random Converge}
+\label{sec:convergence}
 
 Tuning the detector removed most first-try failures:
 
@@ -890,18 +936,22 @@ Fine-tuning does give a better ranker (AUROC 0.63 against 0.48 on B0's
 first-try triples, Table~\ref{tab:detector}), but it has not yet run
 inside the loop.
 
-\textbf{The reason code is the mechanism.}
-The placebo arm isolates the effect of being told the reason from the
-effect of additional budget.
+\textbf{The reason and its hint are the mechanism.}
+The placebo arm isolates the effect of being told the reason, with its
+repair hint, from the effect of additional budget; it does not separate
+the reason from the hint.
 Told only ``rejected,'' the model repeats itself (no-change, 8),
 exhausts its budget (8) or oscillates (5).
-With the reason code, 20 of~27 chains end in acceptance, usually on the
-first retry.
+With the reason and hint, 20 of~27 chains end in acceptance, 17 of them
+on the first retry.
 
 \textbf{The gain is cost, not accuracy.}
-Targeted and random produce the same graph (F1 tied within ${\pm}4$~pp).
+At $t{=}0$, targeted and random produce the same graph (exact F1 within
+0.1~points, against intervals about 8~points wide).
 The claim is that targeted retry reaches the same recovery count in
 29\% fewer calls.
+At $t{=}0.5$ random resampling recovers more (42 vs.\ 29 of~88) for
+about twice the tokens (420K vs.\ 211K).
 Under a zero-budget, free-tier constraint this is a real contribution,
 but it is a cost claim, not an accuracy claim.
 
@@ -1266,14 +1316,22 @@ of the current evaluation.
 
   \item \textbf{Throughput below target.}
     NFR-1 targets 500~passages/hour.
-    Free-tier rate limits (about 90~calls/day per account) make this
-    unreachable; runs span days.
+    Groq's free tier allows 200K tokens per account per day; a call past it
+    is refused with that limit stated
+    (\texttt{runs/ratelimit\_2026\_10\_22\_nocache},
+    \texttt{scripts/measure\_daily\_limit.py}).
+    A first-try extraction call averages 2{,}081 tokens (684 calls in the
+    response cache, \texttt{runs/.cache}), so one account affords about
+    96 such calls a day.
+    This makes the target unreachable; runs span days.
     Resumability (NFR-3) became load-bearing.
 
   \item \textbf{Blank entity types bypass the verifier.}
     A null entity type skips the type check.
-    This accounts for 3~targeted, 4~random and 3~placebo recoveries.
-    Without them the counts are 17, 16 and~2.
+    The retry itself blanked a type in 3~targeted, 4~random and
+    3~placebo recoveries; without them the counts are 17, 16 and~2.
+    Counting types that were already blank, 14 of the 20 targeted
+    recoveries have a blank type.
 
   \item \textbf{BioRED is small.}
     100~dev passages and 100~test passages.
@@ -1289,9 +1347,10 @@ fails a check, the failure reason is fed back to the extractor as a
 repair instruction.
 On 100~BioRED dev abstracts, reason-coded retry recovers 20 of
 27~real failures in 32~model calls, matching the recovery count of
-blind resampling (45~calls) at 29\% lower cost ($n{=}27$).
+blind resampling (45~calls) in 29\% fewer calls ($n{=}27$).
 A placebo arm that says only ``rejected'' recovers just~5, showing that
-the reason code is the active ingredient.
+the stated reason and its repair hint, not the extra budget, do the
+work.
 A threshold sweep confirms that zero-shot NLI detection cannot
 discriminate grounded from ungrounded biomedical triples at any
 operating point.

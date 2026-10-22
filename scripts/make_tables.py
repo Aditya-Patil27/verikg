@@ -10,6 +10,7 @@ usage: uv run python scripts/make_tables.py
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -356,6 +357,257 @@ def gen_repair_mechanism() -> None:
     _write("repair_mechanism", tex, md)
 
 
+# ---- Results tables, in the layout and under the name paper/main.tex inputs - #
+
+RETRY_ARMS = [("Targeted", TARGETED_RUN), ("Random", RANDOM_RUN), ("Placebo", PLACEBO_RUN)]
+
+
+def _bold_first_max(cells: list[str], values: list[float]) -> list[str]:
+    """Bold the cell of the largest value; on a tie, the first (the paper's convention)."""
+    i = values.index(max(values))
+    return [f"\\textbf{{{c}}}" if j == i else c for j, c in enumerate(cells)]
+
+
+def _num(val: float | None) -> str:
+    """A rate as a bare percentage with one decimal, as the Results tables print it."""
+    return "---" if val is None else f"{val * 100:.1f}"
+
+
+def _tabular(spec: str, header: str, rows: list[list[str]]) -> str:
+    body = "".join(" & ".join(r) + " \\\\\n" for r in rows)
+    head = f"\\begin{{tabular}}{{{spec}}}\n\\toprule\n{header} \\\\\n\\midrule\n"
+    return head + body + "\\bottomrule\n\\end{tabular}\n"
+
+
+def _plain(cell: str) -> str:
+    """A LaTeX cell as Markdown text: unwrap \\textbf/\\textsc, drop math and escapes."""
+    cell = re.sub(r"\\text(?:bf|sc)\{([^}]*)\}", r"\1", cell)
+    return cell.replace("\\_", "_").replace("\\%", "%").replace("\\ ", " ").replace("$", "")
+
+
+def _markdown(header: str, rows: list[list[str]]) -> str:
+    cols = [_plain(c.strip()) for c in header.split("&")]
+    out = "| " + " | ".join(cols) + " |\n" + "|" + "---|" * len(cols) + "\n"
+    return out + "".join("| " + " | ".join(_plain(c) for c in r) + " |\n" for r in rows)
+
+
+def _write_both(name: str, ids: list[str], spec: str, header: str, rows: list[list[str]]) -> None:
+    _write(name, _header(ids) + _tabular(spec, header, rows), _header_md(ids) + _markdown(header, rows))
+
+
+def gen_ablation() -> None:
+    """Table tab:ablation: A0-A3 from ablations.json, the three A4 arms from their own runs.
+
+    Contains F1 is only scored on full runs. A0 is B0's run; A1 keeps exactly A0's
+    triples when the detector rejects nothing, so it takes A0's value only then.
+    """
+    abl = _load(TARGETED_RUN, "ablations.json")
+    b0 = _load(B0_RUN, "eval_pair_match.json")
+    if abl is None or b0 is None:
+        print("  ablation: skipped (no ablations.json or B0 eval_pair_match.json)")
+        return
+
+    def row(
+        label: str, kept: object, ex: dict[str, Any], rel: dict[str, Any], contains: float | None
+    ) -> list[str]:
+        f1 = ex["f1"]
+        return [
+            label,
+            str(kept),
+            _num(ex["pair_precision"]["value"]),
+            _num(ex["relation_recall"]["value"]),
+            f"{_num(f1['value'])} [{_num(f1['ci_low'])}, {_num(f1['ci_high'])}]",
+            _num(contains),
+            _num(rel["f1"]["value"]),
+        ]
+
+    arms = abl["arms"]
+    a0_contains = b0["matchers"]["contains"]["f1"]["value"]
+    a1_same = arms["A1"]["kept"] == arms["A0"]["kept"] and arms["A1"]["exact"] == arms["A0"]["exact"]
+    rows = [
+        row("A0 (= B0)", arms["A0"]["kept"], arms["A0"]["exact"], arms["A0"]["exact+rel"], a0_contains),
+        row(
+            "A1 + detector",
+            arms["A1"]["kept"],
+            arms["A1"]["exact"],
+            arms["A1"]["exact+rel"],
+            a0_contains if a1_same else None,
+        ),
+        row("A2 + verifier", arms["A2"]["kept"], arms["A2"]["exact"], arms["A2"]["exact+rel"], None),
+        row("A3 + both", arms["A3"]["kept"], arms["A3"]["exact"], arms["A3"]["exact+rel"], None),
+    ]
+    ids = [TARGETED_RUN, B0_RUN]
+    for label, run_id in (
+        ("A4 targeted", TARGETED_RUN),
+        ("A4-random", RANDOM_RUN),
+        ("A4-placebo", PLACEBO_RUN),
+    ):
+        ev, res = _load(run_id, "eval_pair_match.json"), _load(run_id, "results.json")
+        if ev is None or res is None:
+            continue
+        m = ev["matchers"]
+        rows.append(
+            row(label, res["n_final_accepted"], m["exact"], m["exact+rel"], m["contains"]["f1"]["value"])
+        )
+        if run_id not in ids:
+            ids.append(run_id)
+
+    header = "Arm & Kept & P & R & F1 [95\\% CI] & Cont. & +rel F1"
+    _write_both("ablation", ids, "@{}lrcccrr@{}", header, rows)
+
+
+def gen_repair() -> None:
+    """Table tab:repair: recoveries and retry calls per arm, from results.json."""
+    loaded = [(label, run_id, _load(run_id, "results.json")) for label, run_id in RETRY_ARMS]
+    runs = [(label, run_id, r) for label, run_id, r in loaded if r is not None]
+    if not runs:
+        print("  repair: skipped (no results.json)")
+        return
+
+    recovered = _bold_first_max(
+        [f"{r['n_recovered']} / {r['n_failed_attempt0']}" for _, _, r in runs],
+        [r["n_recovered"] for _, _, r in runs],
+    )
+    per_call = [r["n_recovered"] / r["n_content_retries"] for _, _, r in runs]
+    per_call_cells = _bold_first_max([f"{v:.2f}" for v in per_call], per_call)
+    rows = [
+        [
+            label,
+            recovered[i],
+            str(r["n_content_retries"]),
+            f"{r['n_content_retries'] / r['n_failed_attempt0']:.2f}",
+            per_call_cells[i],
+        ]
+        for i, (label, _, r) in enumerate(runs)
+    ]
+    header = "Arm & Recovered & Retries & Per failure & Per call"
+    _write_both("repair", [run_id for _, run_id, _ in runs], "@{}lcccc@{}", header, rows)
+
+
+TERMINATION_NAMED = ("accepted", "no_change", "budget_exhausted", "oscillation")
+
+
+def gen_termination() -> None:
+    """Table tab:termination: how each arm's chains ended. Other = every remaining termination."""
+    loaded = [(label, run_id, _load(run_id, "results.json")) for label, run_id in RETRY_ARMS]
+    runs = [(label, run_id, r) for label, run_id, r in loaded if r is not None]
+    if not runs:
+        print("  termination: skipped (no results.json)")
+        return
+
+    accepted = _bold_first_max(
+        [str(r["terminations"]["accepted"]) for _, _, r in runs],
+        [r["terminations"]["accepted"] for _, _, r in runs],
+    )
+    rows = []
+    for i, (label, run_id, r) in enumerate(runs):
+        t = r["terminations"]
+        other = sum(v for k, v in t.items() if k not in TERMINATION_NAMED)
+        if sum(t.values()) != r["n_failed_attempt0"]:
+            raise SystemExit(
+                f"{run_id}: terminations sum to {sum(t.values())}, not {r['n_failed_attempt0']} chains"
+            )
+        rows.append(
+            [
+                label,
+                accepted[i],
+                str(t["no_change"]),
+                str(t["budget_exhausted"]),
+                str(t["oscillation"]),
+                str(other),
+            ]
+        )
+    header = "Arm & Accepted & No-change & Budget & Oscillation & Other"
+    _write_both("termination", [run_id for _, run_id, _ in runs], "@{}lrrrrr@{}", header, rows)
+
+
+def gen_perreason() -> None:
+    """Table tab:perreason: recovered chains by the first-try failure reason, per arm.
+
+    Counts chains (one per first-try failure), not retry attempts: per_reason.tex
+    above counts attempts, which a chain can spend several of.
+    """
+    loaded = [(label, run_id, _load(run_id, "results.json")) for label, run_id in RETRY_ARMS]
+    runs = [(label, run_id, r) for label, run_id, r in loaded if r is not None]
+    if not runs:
+        print("  perreason: skipped (no results.json)")
+        return
+
+    cases = {reason: v["chains"] for reason, v in runs[0][2]["per_reason"].items() if v["chains"]}
+    rows = []
+    for reason in sorted(cases, key=lambda k: -cases[k]):
+        for _, run_id, r in runs:
+            if r["per_reason"][reason]["chains"] != cases[reason]:
+                raise SystemExit(f"{run_id}: {reason} has a different number of chains than {runs[0][1]}")
+        counts = [r["per_reason"][reason]["chains_recovered"] for _, _, r in runs]
+        name = "\\textsc{" + reason.lower().replace("_", "\\_") + "}"
+        rows.append([name, str(cases[reason]), *_bold_first_max([str(c) for c in counts], counts)])
+    header = "Reason & Cases & " + " & ".join(label for label, _, _ in runs)
+    _write_both("perreason", [run_id for _, run_id, _ in runs], "@{}lrccc@{}", header, rows)
+
+
+SWEEP_THRESHOLDS = (0.0, 0.05, 0.5, 0.9, 0.99)
+
+
+def gen_sweep(run_id: str = TARGETED_RUN) -> None:
+    """Table tab:sweep: detector threshold sweep, from nli_sweep.json.
+
+    That file is written by scripts/tune_nli_threshold.py, which needs the local
+    BioRED gold; this script only reads it.
+    """
+    data = _load(run_id, "nli_sweep.json")
+    if data is None:
+        print(f"  sweep: skipped (no nli_sweep.json; run scripts/tune_nli_threshold.py runs/{run_id})")
+        return
+
+    by_t = {row["t"]: row for row in data["grid"]}
+    shown = [by_t[t] for t in SWEEP_THRESHOLDS]
+    f1 = [row["exact+rel"]["f1"] or 0.0 for row in shown]
+    f1_cells = _bold_first_max([_num(v) for v in f1], f1)
+    rows = [
+        [
+            str(row["t"]),
+            str(row["kept"]),
+            _num(row["exact+rel"]["pair_precision"]),
+            _num(row["exact+rel"]["relation_recall"]),
+            f1_cells[i],
+        ]
+        for i, row in enumerate(shown)
+    ]
+    _write_both("sweep", [run_id], "@{}rrccc@{}", "$t$ & Kept & +rel P & +rel R & +rel F1", rows)
+
+
+# (detector threshold, targeted run, random run); the last row is the canonical setting, set in bold.
+CONVERGENCE_ROWS = [(0.5, TARGETED_T05, RANDOM_T05), (0.0, TARGETED_RUN, RANDOM_RUN)]
+
+
+def gen_convergence() -> None:
+    """Table tab:convergence: failure pool, calls and recoveries at each detector threshold."""
+    rows = []
+    ids: list[str] = []
+    for i, (t, tgt_id, rnd_id) in enumerate(CONVERGENCE_ROWS):
+        tgt, rnd = _load(tgt_id, "results.json"), _load(rnd_id, "results.json")
+        if tgt is None or rnd is None:
+            continue
+        if tgt["n_failed_attempt0"] != rnd["n_failed_attempt0"]:
+            raise SystemExit(f"{tgt_id} and {rnd_id} start from different failure pools")
+        cells = [
+            str(t),
+            str(tgt["n_failed_attempt0"]),
+            f"{tgt['n_content_retries']} / {rnd['n_content_retries']}",
+            f"{tgt['n_recovered']} / {rnd['n_recovered']}",
+        ]
+        if i == len(CONVERGENCE_ROWS) - 1:
+            cells = [f"\\textbf{{{c}}}" if j != 2 else c for j, c in enumerate(cells)]
+        rows.append(cells)
+        ids += [tgt_id, rnd_id]
+    if not rows:
+        print("  convergence: skipped (no results.json)")
+        return
+    header = "$t$ & Failures & Calls (T / R) & Rec.\\ (T / R)"
+    _write_both("convergence", ids, "@{}rrcc@{}", header, rows)
+
+
 # ---- Analysis tables (paper section "Analysis", N1-N3) -------------------- #
 
 
@@ -603,6 +855,12 @@ def main() -> None:
     gen_cost()
     gen_threshold_sweep()
     gen_repair_mechanism()
+    gen_ablation()
+    gen_repair()
+    gen_termination()
+    gen_perreason()
+    gen_sweep()
+    gen_convergence()
     gen_vsh()
     gen_router()
     gen_recall_ceiling()
