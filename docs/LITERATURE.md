@@ -157,6 +157,79 @@ models on ANLI.
 
 ---
 
+## 5. Repair vs resampling, and outputs that pass the checker but are wrong
+
+Added 2026-10-22. Each entry checked against its arXiv record
+(export.arxiv.org API) on that date.
+
+**Verma (2026) — *Try Again, Don't Look Back: Blind Resampling Outperforms
+Self-Repair in Small Code Models.*** arXiv:[2607.26117](https://arxiv.org/abs/2607.26117)
+
+Placebo-controlled, matched-budget study on MBPP+ at 1.5B, 3B and 7B. Blind
+resampling is the strongest retry below 7B and ties the best at 7B, using
+2.5-5.5x fewer tokens. A content-free failure notice is one of the four arms.
+
+> **Supports:** why A4-random and A4-placebo exist (§3 of this page), and the
+> `placebo.v1` prompt design. It is also the result we partly do not reproduce:
+> in our extraction setting targeted retry ties resampling on count and is
+> cheaper at threshold 0.
+
+**Iscan (2026) — *Falsification, Not Exposure: An Internally Preregistered
+Placebo-Controlled Decomposition of Self-Repair Feedback in Frozen Small Code
+Models.*** arXiv:[2606.31511](https://arxiv.org/abs/2606.31511)
+
+Compares repair feedback against blind resampling at matched output budget and
+against content-free, shape-matched placebos (0.5B-1.5B code models). Feedback
+that carries concrete facts about the failure beats a generic placebo; it ties
+blind resampling (26 unlocks each).
+
+> **Supports:** the three-arm design (targeted / random / placebo) as the
+> accepted way to separate feedback content from extra budget.
+
+**Jha (2026) — *Does Fault Localization Beat a Fresh Attempt? A
+Placebo-Controlled Study of Test-Guided Code Repair.*** arXiv:[2609.00854](https://arxiv.org/abs/2609.00854)
+
+Targeted repair (fault localization + infilling) vs blind resampling vs a
+random-span placebo, at matched attempts. Blind resampling wins decisively
+(3:40); localized infilling copies the removed span back verbatim in 48.9% of
+attempts.
+
+> **Supports:** N2 (complementary arms). Targeted repair losing to resampling
+> is a known result in code; we find the split depends on the failure reason.
+
+**Chavan (2026) — *Constrained Decoding Eliminates Structural Failures in Small
+LLMs but Reveals a Scale-Dependent Semantic Gap.*** arXiv:[2609.23742](https://arxiv.org/abs/2609.23742)
+
+Constrained decoding takes schema validity to 100%, but content accuracy does
+not follow. "Schema conformance is necessary but not sufficient for semantic
+correctness."
+
+> **Supports:** N1 (VSH). Our verifier checks schema conformance, so a triple
+> it accepts can still be wrong.
+
+**Rajput, Chauhan & Kosaraju (2026) — *Cheap Verifiers, Large Blind Spots:
+Measuring the Reliability Cost of Cost-Saving Cascades.*** arXiv:[2609.01345](https://arxiv.org/abs/2609.01345)
+
+A cheap verifier accepts a large share of wrong answers, and every metric
+computed through that verifier reads a flat 3% error while true error swings
+up to 32%.
+
+> **Supports:** N1, and the rule that every VeriKG quality number is scored
+> against BioRED gold, never through the verifier.
+
+**Lu, Wu, Zhao, Peng & Wang (2025) — *KARMA: Leveraging Multi-Agent LLMs for
+Automated Knowledge Graph Enrichment.*** arXiv:[2502.06472](https://arxiv.org/abs/2502.06472)
+
+Nine LLM agents extract, verify and integrate knowledge from 1,200 PubMed
+articles into a KG while keeping to a domain schema. Reports 83.1%
+*LLM-verified* correctness.
+
+> **Supports:** positioning. The closest biomedical KG system with a verify
+> step; its correctness figure is measured through an LLM checker, not gold,
+> which is the gap N1 measures.
+
+---
+
 ## ⚠️ Claims we make that are NOT yet sourced
 
 Be honest about these at review. An evaluator who asks for the citation and

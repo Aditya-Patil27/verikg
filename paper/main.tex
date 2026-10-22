@@ -195,12 +195,16 @@ We make four contributions:
 % =========================================================================
 \section{Related Work}
 \label{sec:related}
-% STAND-IN — assigned to Sakshant; drafted from docs/LITERATURE.md
 
 Zhu et al.~\cite{zhu2024llmkg} evaluate GPT-4 on eight datasets and
 conclude that LLMs are better suited as inference assistants than as
 few-shot information extractors, with relational ambiguity and complex
 sentences as the primary failure modes.
+KARMA~\cite{lu2025karma} builds a biomedical knowledge graph from
+1{,}200 PubMed articles with nine LLM agents, including a verification
+step that keeps the output to a domain schema.
+It reports 83.1\% correctness as judged by an LLM checker, not against
+gold labels.
 
 \textbf{Hallucination detection.}
 LUCID~\cite{zhu2026lucid} detects hallucinations in LLM-based
@@ -233,6 +237,38 @@ as search engines and code interpreters.
 VeriKG belongs to the same family---external feedback from a
 tool---but its feedback is one of eight fixed reason codes from a typed
 taxonomy, each with its own retry prompt.
+
+\textbf{Repair versus resampling.}
+Recent matched-budget studies in code generation compare feedback-based
+repair with simply asking again.
+Verma~\cite{verma2026resample} finds blind resampling as strong as or
+stronger than self-repair at three model scales, using 2.5--5.5$\times$
+fewer tokens, and includes a content-free failure notice as a placebo
+arm.
+Iscan~\cite{iscan2026falsification} decomposes repair feedback against
+blind resampling and shape-matched placebos; feedback with concrete
+failure facts beats the placebo but only ties resampling.
+Jha~\cite{jha2026localization} pits targeted repair (fault localization
+plus infilling) against blind resampling and a random-span placebo, and
+resampling wins decisively.
+Our three arms follow the same design, moved from code to knowledge-graph
+extraction.
+Our result is less one-sided: targeted retry and resampling recover the
+same number of failures but different ones, and which arm leads depends
+on the failure reason (Section~\ref{sec:policy}).
+
+\textbf{Passing a checker is not being correct.}
+Chavan~\cite{chavan2026constrained} shows that constrained decoding
+takes schema validity to 100\% while content accuracy does not follow:
+schema conformance is necessary but not sufficient.
+Rajput et al.~\cite{rajput2026cheap} show that a cheap verifier accepts
+many wrong answers, and that every metric computed through that verifier
+can stay flat while true error rises.
+Our verifier is also a schema check, so the same gap applies to a retry
+loop that targets it.
+We measure that gap directly against BioRED gold
+(Section~\ref{sec:gaming}): recovered triples match gold far less often
+than first-try triples, and many pass by leaving an entity type blank.
 
 \textbf{Positioning.}
 External feedback for repair is not new, and we do not claim a new kind
@@ -297,9 +333,26 @@ This separation is enforced by an automated test in CI.
 \section{Method}
 \label{sec:method}
 
+Figure~\ref{fig:arch} shows the pipeline.
+
+\begin{figure*}[t]
+  \centering
+  \IfFileExists{figures/fig1_architecture.pdf}{%
+    \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}%
+  }{\fbox{fig1\_architecture.pdf missing: run \texttt{make figures}}}
+  \caption{The VeriKG pipeline.
+  Each extracted triple goes to the hallucination detector
+  (Section~\ref{sec:detector}) and then the schema verifier
+  (Section~\ref{sec:verifier}).
+  A rejection by either opens a retry chain in one of three arms, which
+  re-queries the extractor up to $k{=}3$ times
+  (Section~\ref{sec:retry}).
+  A chain stops at the first of six conditions.}
+  \label{fig:arch}
+\end{figure*}
+
 \subsection{Extraction}
 \label{sec:extract}
-% STAND-IN — assigned to Aditya; drafted from prompts/extract.v2.md and configs/base.yaml
 
 The extractor is an LLM agent backed by Groq's \texttt{openai/gpt-oss-120b}
 (free tier, temperature~0, \texttt{thinking\_level=low}).
@@ -327,7 +380,6 @@ requested from the model, because models miscount characters.
 
 \subsection{Hallucination Detector}
 \label{sec:detector}
-% STAND-IN — assigned to Prathmesh; drafted from configs/base.yaml, LITERATURE.md
 
 The detector frames groundedness as natural language inference (NLI).
 The evidence span is the premise; a linearised triple
@@ -373,7 +425,6 @@ uses the zero-shot detector.
 
 \subsection{Schema Verifier}
 \label{sec:verifier}
-% STAND-IN — assigned to Priyansh; drafted from configs/constraints/biored.v1.yaml
 
 The verifier checks each triple against a constraint file
 (\texttt{biored.v1.yaml}) of custom YAML rules modelled on SHACL's
@@ -479,7 +530,6 @@ Only the scoring step accesses them.
 % =========================================================================
 \section{Experimental Setup}
 \label{sec:setup}
-% STAND-IN — assigned to Sakshant; drafted from docs/DATA_CARD.md and docs/VERIKG_EXPLAINED.md
 
 \subsection{Corpus}
 
@@ -568,6 +618,24 @@ string matching without synonyms makes it harder, because a correct
 triple that names an entity differently from every BioRED mention
 counts as wrong.
 We therefore report exact and contains side by side.
+Figure~\ref{fig:matchers} shows how far apart they are for B0:
+contains raises precision from 37.6\% to 63.4\% and recall from 10.5\%
+to 19.3\%.
+
+\begin{figure}[t]
+  \centering
+  \IfFileExists{figures/fig2_precision_recall.pdf}{%
+    \includegraphics[width=\columnwidth]{figures/fig2_precision_recall.pdf}%
+  }{\fbox{fig2\_precision\_recall.pdf missing: run \texttt{make figures}}}
+  \caption{Pair precision and relation recall of B0 on dev under three
+  matchers.
+  \emph{Relaxed} is exact plus deleting spaces and hyphens and one
+  plural \emph{s}; on B0 it changes nothing.
+  Contains is an upper bound.
+  Source: \texttt{eval\_pair\_match.json} of
+  \texttt{run\_2026\_09\_21\_dc7bbb}.}
+  \label{fig:matchers}
+\end{figure}
 
 \begin{table}[t]
   \caption{How our ten relations map to BioRED relation types under
@@ -606,7 +674,6 @@ because a resampled answer re-extracts the whole abstract and is much
 longer than a single repaired triple.
 
 \subsection{Reproducibility}
-% STAND-IN — assigned to Sanket; drafted from configs/base.yaml
 
 Every extraction call uses temperature~0; only the random arm samples
 at~0.7.
@@ -912,6 +979,33 @@ headroom for targeting to show a quality difference.
 The comparison is not wrong; it is underpowered by construction
 ($n{=}27$).
 
+The retry budget does not change this.
+Cutting each recorded chain at attempt~$k$ gives exactly what budget~$k$
+would have produced, because an attempt never depends on later ones
+(\texttt{k\_sweep.json} of each run).
+Targeted retry makes 17 of its 20 recoveries at $k{=}1$ and the rest at
+$k{=}2$; random makes 13, 18 and 20 at $k{=}1,2,3$; placebo 4, 5 and~5.
+Recall moves by at most 0.34~points between $k{=}0$ and $k{=}3$ in any
+arm (Figure~\ref{fig:ksweep}).
+For targeted retry the third attempt is never used.
+
+\begin{figure}[t]
+  \centering
+  \IfFileExists{figures/fig3_retry_efficiency.pdf}{%
+    \includegraphics[width=\columnwidth]{figures/fig3_retry_efficiency.pdf}%
+  }{\fbox{fig3\_retry\_efficiency.pdf missing: run \texttt{make figures}}}
+  \caption{Exact relation recall and exact+rel F1 against the retry
+  budget~$k$, on dev at $t{=}0$ ($n{=}27$ failures).
+  $k{=}0$ is A3 (both judges, no retry).
+  At every~$k$ the three arms are within 0.2~points of each other on
+  recall and 0.4 on F1; the 95\% recall intervals are about 6~points
+  wide.
+  Source: \texttt{k\_sweep.json} of \texttt{run\_2026\_09\_21\_46af21}
+  (targeted), \texttt{run\_2026\_09\_23\_8ef2d8} (random) and
+  \texttt{run\_2026\_09\_23\_3ba913} (placebo).}
+  \label{fig:ksweep}
+\end{figure}
+
 \subsection{Cost}
 
 Targeted retry used about 40K tokens for 20~recoveries, random about
@@ -919,6 +1013,22 @@ Targeted retry used about 40K tokens for 20~recoveries, random about
 Targeted retry is the cheapest route to the same recovery count because
 reason-coded prompts are shorter and succeed on the first attempt more
 often.
+Per recovered triple, targeted retry costs about 2{,}000~tokens at every
+budget, while random and placebo grow more expensive with each extra
+attempt (Figure~\ref{fig:cost}).
+
+\begin{figure}[t]
+  \centering
+  \IfFileExists{figures/fig6_cost_per_recovered.pdf}{%
+    \includegraphics[width=\columnwidth]{figures/fig6_cost_per_recovered.pdf}%
+  }{\fbox{fig6\_cost\_per\_recovered.pdf missing: run \texttt{make figures}}}
+  \caption{Total retry tokens per recovered triple against the retry
+  budget~$k$, on dev at $t{=}0$ ($n{=}27$ failures).
+  At $k{=}3$: targeted 1{,}992 (20 recovered), random 5{,}503 (20),
+  placebo 15{,}242 (5).
+  Source: as Figure~\ref{fig:ksweep}.}
+  \label{fig:cost}
+\end{figure}
 
 % =========================================================================
 \section{Analysis}
@@ -1268,7 +1378,6 @@ The lever for recall is extraction volume, not repair.
 % =========================================================================
 \section{Limitations}
 \label{sec:limitations}
-% STAND-IN — assigned to Sanket; drafted from paper/NOTES.md section 8
 
 We state every deviation from the original design and every limitation
 of the current evaluation.
@@ -1390,8 +1499,9 @@ may be better for \texttt{RANGE\_VIOLATION}, while targeted retry
 dominates for \texttt{RELATION\_UNKNOWN} ($n{=}27$).
 The router of Section~\ref{sec:policy} must be chosen on one set of
 passages and scored on another before it can be claimed.
-Third, a retry-budget sweep ($k \in \{0,1,2,3\}$) to identify the
-point of diminishing returns.
+Third, the budget sweep of Figure~\ref{fig:ksweep} should be repeated
+on a larger failure pool: on 27~failures a third attempt added two
+recoveries for random retry and no recall in any arm.
 The findings above add two more steps.
 The verifier could require an entity type, so a blank type no longer
 passes; this would also reject the 32.7\% of first-try accepted
