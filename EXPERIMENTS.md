@@ -75,6 +75,27 @@ Week 24. Fill it at the time, not later.
 | run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | contains | 65.1% | 19.3% | — | — | 1.5k/1.4k tok |  |
 | run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | exact+rel | 29.6% | 8.0% | — | — | 1.5k/1.4k tok |  |
 | run_2026_09_23_8ef2d8 | 2026-09-23 | `cfg:a180550695b3` | retry:random | dev | contains+rel | 44.1% | 12.7% | — | — | 1.5k/1.4k tok |  |
+| run_2026_10_22_9c2b00 | 2026-10-22 | `cfg:6a38972d7907` | retry:placebo | test | exact | 38.7% | 13.0% | — | — | 59.0k/18.2k tok |  |
+| run_2026_10_22_9c2b00 | 2026-10-22 | `cfg:6a38972d7907` | retry:placebo | test | relaxed | 38.7% | 13.0% | — | — | 59.0k/18.2k tok |  |
+| run_2026_10_22_9c2b00 | 2026-10-22 | `cfg:6a38972d7907` | retry:placebo | test | contains | 71.4% | 21.6% | — | — | 59.0k/18.2k tok |  |
+| run_2026_10_22_9c2b00 | 2026-10-22 | `cfg:6a38972d7907` | retry:placebo | test | exact+rel | 27.3% | 10.0% | — | — | 59.0k/18.2k tok |  |
+| run_2026_10_22_9c2b00 | 2026-10-22 | `cfg:6a38972d7907` | retry:placebo | test | contains+rel | 50.8% | 16.3% | — | — | 59.0k/18.2k tok |  |
+| run_2026_10_22_a0e320 | 2026-10-22 | `cfg:f1a07e9cca5d` | retry:random | test | exact | 38.4% | 13.2% | — | — | 67.4k/34.7k tok |  |
+| run_2026_10_22_a0e320 | 2026-10-22 | `cfg:f1a07e9cca5d` | retry:random | test | relaxed | 38.4% | 13.2% | — | — | 67.4k/34.7k tok |  |
+| run_2026_10_22_a0e320 | 2026-10-22 | `cfg:f1a07e9cca5d` | retry:random | test | contains | 70.4% | 22.2% | — | — | 67.4k/34.7k tok |  |
+| run_2026_10_22_a0e320 | 2026-10-22 | `cfg:f1a07e9cca5d` | retry:random | test | exact+rel | 27.4% | 10.2% | — | — | 67.4k/34.7k tok |  |
+| run_2026_10_22_a0e320 | 2026-10-22 | `cfg:f1a07e9cca5d` | retry:random | test | contains+rel | 50.2% | 16.7% | — | — | 67.4k/34.7k tok |  |
+| run_2026_10_22_bb2cf2 | 2026-10-22 | `cfg:dc36b779ddea` | retry:targeted | test | exact | 39.1% | 13.3% | — | — | 184.6k/88.7k tok |  |
+| run_2026_10_22_bb2cf2 | 2026-10-22 | `cfg:dc36b779ddea` | retry:targeted | test | relaxed | 39.1% | 13.3% | — | — | 184.6k/88.7k tok |  |
+| run_2026_10_22_bb2cf2 | 2026-10-22 | `cfg:dc36b779ddea` | retry:targeted | test | contains | 71.0% | 22.2% | — | — | 184.6k/88.7k tok |  |
+| run_2026_10_22_bb2cf2 | 2026-10-22 | `cfg:dc36b779ddea` | retry:targeted | test | exact+rel | 27.7% | 10.2% | — | — | 184.6k/88.7k tok |  |
+| run_2026_10_22_bb2cf2 | 2026-10-22 | `cfg:dc36b779ddea` | retry:targeted | test | contains+rel | 50.8% | 16.8% | — | — | 184.6k/88.7k tok |  |
+| run_2026_10_22_e99a78 | 2026-10-22 | `cfg:fe513698c858` | B0 | test | exact | 38.0% | 13.5% | 9.6% | 0 | — |  |
+| run_2026_10_22_e99a78 | 2026-10-22 | `cfg:fe513698c858` | B0 | test | relaxed | 38.0% | 13.5% | 9.6% | 0 | — |  |
+| run_2026_10_22_e99a78 | 2026-10-22 | `cfg:fe513698c858` | B0 | test | contains | 67.9% | 22.2% | 9.6% | 0 | — |  |
+| run_2026_10_22_e99a78 | 2026-10-22 | `cfg:fe513698c858` | B0 | test | exact+rel | 26.4% | 10.2% | 9.6% | 0 | — |  |
+| run_2026_10_22_e99a78 | 2026-10-22 | `cfg:fe513698c858` | B0 | test | contains+rel | 47.5% | 16.5% | 9.6% | 0 | — |  |
+| run_2026_10_22_f73f70 | 2026-10-22 | `cfg:a36471746245` | retry:targeted | dev | — | — | — | — | — | — |  |
 
 <!-- END GENERATED -->
 
@@ -112,3 +133,4 @@ retry loop (`A4`) beat untargeted resampling (`A4-random`) on recall?**
 | ↳ full loop end-to-end | | Runs on `dev` with real LLM, real NLI detector and SHACL verifier; all three arms complete | `run_2026_09_21_46af21` (targeted), `run_2026_09_23_8ef2d8` (random), `run_2026_09_23_3ba913` (placebo) | **met** |
 | ↳ targeted beats untargeted on `dev` | | Targeted matches random on recovery count (20/27) with 2.8x fewer tokens (1,992 vs 5,503 tok/recovered). Targeted R=10.4%, +rel F1=12.7%. Placebo recovers only 5/27 (19%), confirming that reason-specific feedback, not just "rejected", drives recovery. | `run_2026_09_21_46af21`, `run_2026_09_23_8ef2d8`, `run_2026_09_23_3ba913` | **met** — targeted is more token-efficient |
 | ↳ Review-1 report | | | — | pending |
+| **Frozen test split, touch 1 of 2** | | Run 2026-10-22 with the dev settings (t=0, k=3). Replicates dev: targeted and random each recover 14/30 failures (McNemar b=7, c=7, p=1; each fixes 7 the other does not); targeted spends about half the tokens (3,734 vs 7,391 tok/recovered; paired token difference −51,204 [−79,907, −28,973]). Both beat placebo, 4/30 (McNemar p=0.013 targeted, p=0.021 random). Exact F1 is 19.4–19.9% in every arm vs B0 19.9%: no quality difference. Added after the freeze, not pre-specified: the dev-chosen router, held out, recovers 17/27 of the failures it covers vs targeted 12/27 (p=0.125) and random 11/27 (p=0.031). Files: `runs/paired_test.json`, `runs/router_test.json`. | `run_2026_10_22_e99a78` (B0), `run_2026_10_22_bb2cf2` (targeted), `run_2026_10_22_a0e320` (random), `run_2026_10_22_9c2b00` (placebo) | **done** |
