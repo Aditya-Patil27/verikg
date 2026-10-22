@@ -349,6 +349,57 @@ class TestMain:
         with pytest.raises(SystemExit, match="config arm"):
             main()
 
+    def test_k_sweep_check_counts_passage_chain_tokens(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A malformed attempt 0 opens a passage chain. The router skips it, but its
+        format repair is in k_sweep.json's token total, so the cross-check adds it back."""
+        runs, out = self._runs(tmp_path), tmp_path / "router.json"
+        passage = _chain(None, "MALFORMED", [_step(1, triggering="MALFORMED", outcome="candidate")])
+        with (runs["targeted"] / "trajectories.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(passage) + "\n")
+        # Three root chains of one 150-token step each, plus the 150-token format repair.
+        sweep = {"sweep": {"3": {"k": 3, "n_recovered": 2, "total_tokens": 600}}}
+        (runs["targeted"] / "k_sweep.json").write_text(json.dumps(sweep), encoding="utf-8")
+        monkeypatch.setattr(sys, "argv", self._argv(runs, out))
+        main()
+        report = orjson.loads(out.read_bytes())
+        assert "targeted k_sweep k=3" in report["cross_checks"]
+        assert report["policies"]["uniform:targeted"]["tokens"] == 450
+
+    def test_policy_from_scores_router_held_out(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A router chosen on another split is scored on the failures it covers only."""
+        runs, out = self._runs(tmp_path), tmp_path / "router.json"
+        source = tmp_path / "router_other.json"
+        source.write_bytes(
+            orjson.dumps({"split": "test", "router": {"assignment": {"RELATION_UNKNOWN": "random"}}})
+        )
+        monkeypatch.setattr(sys, "argv", self._argv(runs, out, "--policy-from", str(source)))
+        main()
+        held = orjson.loads(out.read_bytes())["held_out"]
+
+        assert held["source_split"] == "test"
+        assert (held["n_failures"], held["n_covered"]) == (3, 2)
+        assert held["not_covered"] == {"RANGE_VIOLATION": 1}
+        assert held["router"]["n_recovered"] == 1
+        assert held["uniform"]["targeted"]["n_recovered"] == 2
+        assert (held["vs_uniform"]["targeted"]["a_only"], held["vs_uniform"]["targeted"]["b_only"]) == (0, 1)
+        assert held["vs_uniform"]["random"]["b"] + held["vs_uniform"]["random"]["c"] == 0
+
+    def test_policy_from_same_split_exits(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        runs = self._runs(tmp_path)
+        source = tmp_path / "router_dev.json"
+        source.write_bytes(
+            orjson.dumps({"split": "dev", "router": {"assignment": {"RELATION_UNKNOWN": "random"}}})
+        )
+        monkeypatch.setattr(
+            sys, "argv", self._argv(runs, tmp_path / "router.json", "--policy-from", str(source))
+        )
+        with pytest.raises(SystemExit, match="not be held out"):
+            main()
+
     def test_regressions_mismatch_exits(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         runs = self._runs(tmp_path)
         bad = {"per_reason": {"RELATION_UNKNOWN": {"n_rejected_attempt0": 2, "n_recovered": 0}}}

@@ -22,13 +22,16 @@ The output (metric ``router.v1``) holds:
 * ``markov``: per arm, step transitions from the reason a retry was conditioned
   on to what came back (a new reason, ACCEPTED or NO_CANDIDATE), and how each
   chain was absorbed (accepted / not accepted).
+* ``held_out`` (with ``--policy-from``): a router chosen on another split,
+  scored here on the failures whose root reason it covers, against each
+  uniform arm on the same failures (exact McNemar). Null without the option.
 
 Tokens are the recorded usage of every retry step, cached or not — the same
 count k_sweep.json and results.json use. Gold-matching recoveries are summed
 from each run's regressions.json; gold is never read here (ADR-007).
 
 usage: uv run python scripts/score_router.py [--targeted runs/<id>] [--random runs/<id>]
-       [--placebo runs/<id>] [--out runs/router.json] [--force]
+       [--placebo runs/<id>] [--out runs/router.json] [--force] [--policy-from runs/router.json]
 """
 
 from __future__ import annotations
@@ -269,6 +272,44 @@ def _score_union(rows: list[dict[str, Any]], arms: tuple[str, ...]) -> dict[str,
     }
 
 
+def _score_held_out(
+    rows: list[dict[str, Any]],
+    assign: dict[str, str],
+    gold: dict[str, dict[str, int]] | None,
+) -> dict[str, Any]:
+    """Score a router chosen elsewhere on the failures whose root reason it covers.
+
+    Each uniform arm is scored on the same failures, with an exact McNemar test
+    of router vs that arm on per-failure recovery.
+    """
+    # score_paired imports from this module, so import it here, not at the top.
+    from score_paired import mcnemar
+
+    covered = [r for r in rows if str(r["root_reason"]) in assign]
+    reasons = sorted({str(r["root_reason"]) for r in covered})
+    # Only the reasons seen here, so the gold sum skips reasons this split never had.
+    used = {reason: assign[reason] for reason in reasons}
+    router = _score_policy(covered, used, gold)
+    uniform = {arm: _score_policy(covered, dict.fromkeys(used, arm), gold) for arm in ARMS}
+    return {
+        "assignment": assign,
+        "n_failures": len(rows),
+        "n_covered": len(covered),
+        "not_covered": dict(
+            Counter(str(r["root_reason"]) for r in rows if str(r["root_reason"]) not in assign).most_common()
+        ),
+        "router": router,
+        "uniform": uniform,
+        "vs_uniform": {
+            arm: mcnemar(
+                (bool(r["arms"][used[str(r["root_reason"])]]["recovered"]), bool(r["arms"][arm]["recovered"]))
+                for r in covered
+            )
+            for arm in ARMS
+        },
+    }
+
+
 def _markov(chains: list[dict[str, Any]]) -> dict[str, Any]:
     """Step transitions and absorbing outcomes for one arm's chains.
 
@@ -343,6 +384,11 @@ def main() -> None:
         parser.add_argument(f"--{arm}", type=Path, default=DEFAULT_RUNS[arm], help=f"The {arm} run dir.")
     parser.add_argument("--out", type=Path, default=Path("runs/router.json"))
     parser.add_argument("--force", action="store_true", help="Overwrite an existing output file.")
+    parser.add_argument(
+        "--policy-from",
+        type=Path,
+        help="A router.json from another split: also score its router here, held out (key 'held_out').",
+    )
     args = parser.parse_args()
     runs: dict[str, Path] = {arm: getattr(args, arm) for arm in ARMS}
 
@@ -385,7 +431,14 @@ def main() -> None:
     gold_by_arm: dict[str, dict[str, int]] = {}
     for arm, run in runs.items():
         n_rec = sum(r["arms"][arm]["recovered"] for r in rows)
-        tokens = sum(r["arms"][arm]["tokens"] for r in rows)
+        # k_sweep.json also counts the format repairs of skipped passage chains.
+        passage_tokens = sum(
+            int(s.get("input_tokens", 0)) + int(s.get("output_tokens", 0))
+            for c in loaded[arm][1]
+            if c.get("root_cand_id") is None
+            for s in c.get("steps", [])
+        )
+        tokens = sum(r["arms"][arm]["tokens"] for r in rows) + passage_tokens
         ks_path = run / "k_sweep.json"
         if ks_path.is_file():
             sweep = orjson.loads(ks_path.read_bytes())["sweep"]
@@ -418,6 +471,18 @@ def main() -> None:
     }
     policies["router"] = _score_policy(rows, router, gold)
     policies["union"] = _score_union(rows, ARMS)
+    held_out: dict[str, Any] | None = None
+    if args.policy_from is not None:
+        source = orjson.loads(args.policy_from.read_bytes())
+        if source.get("split") == shared["run.split"]:
+            sys.exit(
+                f"{args.policy_from} was chosen on {source.get('split')!r} too; it would not be held out"
+            )
+        held_out = {
+            "source": args.policy_from.name,
+            "source_split": source.get("split"),
+            **_score_held_out(rows, source["router"]["assignment"], gold),
+        }
     router_vs_uniform = {
         arm: {
             "extra_recovered": policies["router"]["n_recovered"] - policies[f"uniform:{arm}"]["n_recovered"],
@@ -456,6 +521,7 @@ def main() -> None:
         },
         "policies": policies,
         "router_vs_uniform": router_vs_uniform,
+        "held_out": held_out,
         "markov": {arm: _markov([c for c in loaded[arm][1] if c.get("root_cand_id")]) for arm in ARMS},
     }
 
@@ -492,6 +558,21 @@ def main() -> None:
             f"{p['tokens']:>8} {tpr} {g if g is not None else '---':>5}"
         )
     print(f"router = {router}; in-sample oracle on n={n}, an upper bound, not a validated policy")
+
+    if held_out is not None:
+        h = held_out
+        print(
+            f"\nheld out: router from {h['source']} ({h['source_split']}) = {h['assignment']}; "
+            f"covers {h['n_covered']}/{h['n_failures']}, not covered {h['not_covered']}"
+        )
+        hr = h["router"]
+        print(f"  {'router':<17} {hr['n_recovered']:>3}/{hr['n_failures']:<3} tokens {hr['tokens']}")
+        for arm in ARMS:
+            u, m = h["uniform"][arm], h["vs_uniform"][arm]
+            print(
+                f"  {'uniform:' + arm:<17} {u['n_recovered']:>3}/{u['n_failures']:<3} tokens {u['tokens']}  "
+                f"router-only {m['a_only']}, {arm}-only {m['b_only']}, McNemar p={m['p_exact']:.4f}"
+            )
 
     print("\nmarkov: top step transitions (from -> to: count, p) and chains rejected for each reason")
     for arm in ARMS:
