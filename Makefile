@@ -1,7 +1,7 @@
 # VeriKG — the reproducibility contract (ADR-015).
 # Anything a teammate or a reviewer needs to do is one target here.
 
-.PHONY: help setup lint type test smoke dev trajectory reproduce figures tables paper schemas schemas-check data-manifest data-check leakage-lint ci clean detector-data detector-upload detector-train detector-fetch detector-eval
+.PHONY: help setup lint type test smoke dev trajectory reproduce figures tables paper schemas schemas-check data-manifest data-check leakage-lint ci clean detector-data detector-upload detector-train detector-fetch detector-eval detector-model
 
 help:  ## Show this help
 	@uv run python -c "import re;[print(f'  {m[1]:<16}{m[2]}') for l in open('Makefile',encoding='utf-8') for m in [re.match(r'^([a-z-]+):.*?## (.*)',l)] if m]"
@@ -71,6 +71,9 @@ detector-train:  ## Push the training kernel to Kaggle (GPU); poll with `kaggle 
 
 detector-fetch:  ## Download the kernel's scores and report (not the ~1 GB models) into data/detector_out/
 	kaggle kernels output aditya32211/verikg-detector-train -p data/detector_out --force --file-pattern "(_scores\.jsonl|report\.json|\.log)$$"
+
+detector-model:  ## Download the fine-tuned PubMedBERT checkpoint (~420 MB) for detect.backend=encoder_finetuned
+	kaggle kernels output aditya32211/verikg-detector-train -p data/detector_out --force --file-pattern "^models/pubmedbert/"
 
 detector-eval:  ## Score the Kaggle detector against dev gold -> runs/detector_eval.json
 	uv run python scripts/eval_detector.py --force

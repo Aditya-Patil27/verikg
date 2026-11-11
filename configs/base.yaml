@@ -41,6 +41,10 @@ detect:
   # still scores every triple but never fails one on NO_SPAN_SUPPORT. Was 0.5.
   threshold: 0.0
   model_id: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli   # any NLI checkpoint with an `entailment` label
+  # encoder_finetuned: `make detector-model`, then override
+  #   detect.backend=encoder_finetuned detect.model_id=data/detector_out/models/pubmedbert
+  #   detect.threshold=<Youden point on val_llm from report.json, never dev>
+  # The run pins it as detect.encoder_finetuned.v1:<folder>@<sha256 of the weights> (D-01).
   device: auto            # auto | cpu | cuda. auto takes CUDA when present
   stub_fail_rate: 0.2     # backend=stub only. Wiring runs — never paper numbers
 

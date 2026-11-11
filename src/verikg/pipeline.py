@@ -16,6 +16,7 @@ One entry point serves every system in the results table:
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -59,6 +60,29 @@ CONFIG_DIR: Final[Path] = REPO_ROOT / "configs"
 STUB_BACKEND: Final[str] = "stub"
 #: ADR-004 fallback detector, real as of 2026-09-17.
 NLI_BACKEND: Final[str] = "nli_zeroshot"
+#: ADR-004 primary detector: an encoder fine-tuned on Kaggle, loaded from a local folder.
+FINETUNED_BACKEND: Final[str] = "encoder_finetuned"
+
+
+def finetuned_verifier_id(model_dir: Path) -> str:
+    """``detect.encoder_finetuned.v1:<folder>@<sha256 of the weights, 12 hex>``.
+
+    A local folder is not a version (D-01): retraining into the same folder would
+    otherwise give two different detectors one id. Raises before any run starts
+    when the weights are not there, rather than falling back to the zero-shot model.
+    """
+    weights = sorted(model_dir.glob("*.safetensors")) if model_dir.is_dir() else []
+    if not weights:
+        raise FileNotFoundError(
+            f"no *.safetensors in {model_dir}. Download the checkpoint with `make detector-model`, "
+            "then pass its folder as detect.model_id."
+        )
+    digest = hashlib.sha256()
+    for path in weights:
+        with path.open("rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(block)
+    return f"detect.encoder_finetuned.v1:{model_dir.name}@{digest.hexdigest()[:12]}"
 
 
 def compose_config(config: str | Path, overrides: Sequence[str] = ()) -> dict[str, Any]:
@@ -138,10 +162,24 @@ def build_judges(cfg: Mapping[str, Any]) -> tuple[list[Detector], list[Verifier]
                     device=str(detect.get("device") or "auto"),
                 )
             )
+        elif backend == FINETUNED_BACKEND:
+            from verikg.detect.nli import NLIDetector
+
+            model_dir = Path(str(detect.get("model_id") or ""))
+            if not model_dir.is_absolute():
+                model_dir = REPO_ROOT / model_dir
+            detectors.append(
+                NLIDetector(
+                    threshold=float(detect.get("threshold", 0.5)),
+                    model_id=str(model_dir),
+                    device=str(detect.get("device") or "auto"),
+                    verifier_id=finetuned_verifier_id(model_dir),
+                )
+            )
         else:
             raise NotImplementedError(
-                f"detect.backend={backend!r} is not implemented. "
-                f"Use {NLI_BACKEND!r} for the real detector, or {STUB_BACKEND!r} for a wiring run."
+                f"detect.backend={backend!r} is not implemented. Use {NLI_BACKEND!r} or "
+                f"{FINETUNED_BACKEND!r} for a real detector, or {STUB_BACKEND!r} for a wiring run."
             )
     if verify["enabled"]:
         backend = verify.get("backend")

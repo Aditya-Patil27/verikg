@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from verikg.common.jsonl import read_rows, write_rows
 from verikg.common.providers.stub import StubProvider
 from verikg.common.schemas import Passage
-from verikg.pipeline import REPO_ROOT, compose_config, load_passages, run_pipeline
+from verikg.pipeline import REPO_ROOT, build_judges, compose_config, load_passages, run_pipeline
 
 NOW = datetime(2026, 9, 13, 12, 0, 0, tzinfo=UTC)
 B0 = REPO_ROOT / "configs" / "baselines" / "B0.yaml"
@@ -133,6 +135,38 @@ def test_an_unknown_detector_backend_is_refused_rather_than_stubbed(tmp_path: Pa
     with pytest.raises(NotImplementedError, match=r"detect\.backend"):
         run_in(tmp_path, cfg, StubProvider())
     assert not (tmp_path / "runs").exists()
+
+
+def _finetuned_cfg(model_dir: Path) -> dict[str, Any]:
+    cfg = compose_config(ABLATIONS / "A4.yaml", STUB_JUDGES)
+    cfg["detect"].update(backend="encoder_finetuned", model_id=str(model_dir), threshold=0.9476)
+    return cfg
+
+
+def test_a_finetuned_detector_without_its_weights_is_refused(tmp_path: Path) -> None:
+    """A missing checkpoint must stop the run, not fall back to the zero-shot model."""
+    make_corpus(tmp_path / "data")
+    with pytest.raises(FileNotFoundError, match="detector-model"):
+        run_in(tmp_path, _finetuned_cfg(tmp_path / "missing"), StubProvider())
+    assert not (tmp_path / "runs").exists()
+
+
+def test_a_finetuned_detector_is_pinned_by_a_hash_of_its_weights(tmp_path: Path) -> None:
+    """A local folder is not a version (D-01): two checkpoints must never share an id."""
+    model_dir = tmp_path / "pubmedbert"
+    model_dir.mkdir()
+    (model_dir / "model.safetensors").write_bytes(b"weights v1")
+
+    detectors, _ = build_judges(_finetuned_cfg(model_dir))
+    (detector,) = detectors
+    digest = hashlib.sha256(b"weights v1").hexdigest()[:12]
+    assert detector.verifier_id == f"detect.encoder_finetuned.v1:pubmedbert@{digest}"
+    assert detector.model_id == str(model_dir)
+    assert detector.threshold == 0.9476
+
+    (model_dir / "model.safetensors").write_bytes(b"weights v2")
+    (retrained,) = build_judges(_finetuned_cfg(model_dir))[0]
+    assert retrained.verifier_id != detector.verifier_id
 
 
 def test_retry_without_judges_is_refused(tmp_path: Path) -> None:
