@@ -13,11 +13,12 @@ takes the name from ``cfg.llm.provider`` and has no fallback.
 from __future__ import annotations
 
 from verikg.common.llm import LLMProvider
+from verikg.common.providers.claude import AnthropicProvider
 from verikg.common.providers.gemini import GeminiProvider
 from verikg.common.providers.openai_compat import ENDPOINTS, OpenAICompatProvider
 from verikg.common.providers.stub import StubProvider
 
-__all__ = ["GeminiProvider", "OpenAICompatProvider", "StubProvider", "make_provider"]
+__all__ = ["AnthropicProvider", "GeminiProvider", "OpenAICompatProvider", "StubProvider", "make_provider"]
 
 
 def make_provider(name: str) -> LLMProvider:
@@ -31,9 +32,11 @@ def make_provider(name: str) -> LLMProvider:
         return StubProvider()
     if name == "gemini":
         return GeminiProvider()
+    if name == "anthropic":
+        return AnthropicProvider()
     if name in ENDPOINTS:
         base_url, api_key_env = ENDPOINTS[name]
         # ``name`` is one of ENDPOINTS' keys, each a member of ``Provider``.
         return OpenAICompatProvider(name, base_url=base_url, api_key_env=api_key_env)  # type: ignore[arg-type]
-    known = sorted({"stub", "gemini", *ENDPOINTS})
+    known = sorted({"stub", "gemini", "anthropic", *ENDPOINTS})
     raise ValueError(f"unknown LLM provider {name!r}; known providers: {', '.join(known)}")

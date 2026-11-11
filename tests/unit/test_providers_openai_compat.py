@@ -493,6 +493,5 @@ def test_make_provider_missing_key_raises(
 
 
 def test_make_provider_unknown_name_lists_known() -> None:
-    with pytest.raises(ValueError, match="groq, nvidia, openrouter, stub") as excinfo:
-        make_provider("anthropic")
-    assert "gemini" in str(excinfo.value)
+    with pytest.raises(ValueError, match="anthropic, gemini, groq, nvidia, openrouter, stub"):
+        make_provider("claude")
