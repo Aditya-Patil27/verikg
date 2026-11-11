@@ -421,7 +421,12 @@ class OpenAICompatProvider:
                     except ValueError:
                         payload = None
                     err_obj = payload.get("error", {}) if isinstance(payload, Mapping) else {}
-                    if err_obj.get("code") == "json_validate_failed" and "failed_generation" in err_obj:
+                    # Baseten sends ``"error": "<text>"``, not an object.
+                    if (
+                        isinstance(err_obj, Mapping)
+                        and err_obj.get("code") == "json_validate_failed"
+                        and "failed_generation" in err_obj
+                    ):
                         budget = body.get("max_completion_tokens", body.get("max_tokens", 2048))
                         return {
                             "model": body.get("model", "unknown"),

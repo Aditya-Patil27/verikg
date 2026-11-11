@@ -196,6 +196,14 @@ def test_baseten_refuses_a_schema_and_sends_reasoning_effort() -> None:
         build_request_body(groq_request(provider="baseten", response_format=EXTRACTION_SCHEMA))
 
 
+def test_a_400_with_a_string_error_is_reported_not_crashed() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "Model version x is deactivated."})
+
+    with pytest.raises(OpenAICompatHTTPError, match="deactivated"):
+        provider(handler, name="baseten").complete(groq_request(provider="baseten"))
+
+
 @pytest.mark.parametrize("name", sorted(ENDPOINTS))
 def test_posts_to_chat_completions_with_bearer_header(name: str) -> None:
     seen: list[httpx.Request] = []
