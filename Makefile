@@ -59,8 +59,8 @@ reproduce:  ## Every system in the results table, on the frozen test split.
 # Kaggle sees train-split pairs and unlabelled dev candidates only; dev gold is
 # joined back here by detector-eval (ADR-007). The dataset and kernel are private.
 
-detector-data:  ## Build the train-only NLI pairs in data/detector/
-	uv run python scripts/build_detector_data.py --force
+detector-data:  ## Build the train-only NLI pairs in data/detector/ (LABELS=<label file> for ADR-025 labels)
+	uv run python scripts/build_detector_data.py --force $(if $(LABELS),--llm-labels $(LABELS))
 
 # Run from inside the folder: kaggle 2.2.4 breaks its upload cache path on `-p data/detector`.
 detector-upload:  ## Upload data/detector/ as a new version of the private Kaggle dataset

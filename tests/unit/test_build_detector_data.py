@@ -16,6 +16,7 @@ from build_detector_data import (  # noqa: E402
     CHEMICAL,
     DISEASE,
     Pair,
+    apply_llm_labels,
     article_pairs,
     balance,
     concepts_of,
@@ -253,3 +254,51 @@ class TestBalance:
             "n3": [],
         }
         assert balance(pools, random.Random(0)) == [dup]
+
+
+def _rows(*labels: str) -> list[dict[str, str]]:
+    return [
+        {
+            "pair_id": f"pos:{i}",
+            "passage_id": "psg:pubmed:1:0",
+            "premise": "p",
+            "hypothesis": "h",
+            "label": "entailment",
+            "kind": "pos",
+        }
+        for i in range(len(labels))
+    ]
+
+
+def _labelled(rows: list[dict[str, str]], llm: list[str | None]) -> list[dict[str, object]]:
+    return [r | {"llm_label": lab} for r, lab in zip(rows, llm, strict=True)]
+
+
+def test_llm_labels_replace_the_distant_label_and_keep_it_for_the_record() -> None:
+    rows = _rows("a", "b", "c")
+    out, stats = apply_llm_labels(rows, _labelled(rows, ["entailment", "neutral", None]), {"psg:pubmed:1:0"})
+    assert [r["label"] for r in out] == ["entailment", "neutral", "entailment"]
+    assert out[1]["distant_label"] == "entailment"
+    assert stats == {"entailment->entailment": 1, "entailment->neutral": 1, "unlabelled": 1}
+
+
+def test_llm_labels_from_another_build_are_refused() -> None:
+    """A label file from an older train.jsonl would silently attach labels to the wrong pairs."""
+    rows = _rows("a", "b")
+    stale = _labelled(rows, ["neutral", "neutral"])
+    stale[1]["pair_id"] = "pos:other"
+    with pytest.raises(SystemExit, match="rebuild"):
+        apply_llm_labels(rows, stale, {"psg:pubmed:1:0"})
+
+
+def test_llm_labels_outside_train_are_refused() -> None:
+    """ADR-007: labels bought for train passages only."""
+    rows = _rows("a")
+    with pytest.raises(SystemExit, match="ADR-007"):
+        apply_llm_labels(rows, _labelled(rows, ["neutral"]), {"psg:pubmed:2:0"})
+
+
+def test_an_unknown_llm_label_is_refused() -> None:
+    rows = _rows("a")
+    with pytest.raises(SystemExit, match="maybe"):
+        apply_llm_labels(rows, _labelled(rows, ["maybe"]), {"psg:pubmed:1:0"})

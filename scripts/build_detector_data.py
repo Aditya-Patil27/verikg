@@ -41,7 +41,11 @@ Splits:
   **no label**. Kaggle scores them; ``scripts/eval_detector.py`` joins the
   scores with dev gold locally.
 
+With ``--llm-labels``, one large model's labels replace the distant train labels
+(ADR-025). val, val_llm and dev_pairs do not change.
+
 usage: uv run python scripts/build_detector_data.py [--out data/detector] [--force]
+       [--llm-labels data/detector/train_llm_qwen3-30b.jsonl]
 """
 
 from __future__ import annotations
@@ -327,6 +331,34 @@ def matches_gold(cand: Candidate, relations: list[ReferenceRelation]) -> bool:
     return found.n_candidates_matched > 0
 
 
+def apply_llm_labels(
+    rows: list[dict[str, Any]], labelled: list[dict[str, Any]], allowed_passages: set[str]
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Put one model's labels (``scripts/label_detector_data.py`` output) on the train rows.
+
+    ADR-025. The distant label stays in ``distant_label``. A pair the model did not
+    label keeps its distant label. Returns the new rows and ``old->new`` counts.
+    """
+    if [r["pair_id"] for r in labelled] != [r["pair_id"] for r in rows]:
+        sys.exit("the LLM label file was made from a different train.jsonl; rebuild it or relabel")
+    stray = {r["passage_id"] for r in labelled} - allowed_passages
+    if stray:
+        sys.exit(f"LLM labels on non-train passages {sorted(stray)[:3]} (ADR-007): refusing")
+    out: list[dict[str, Any]] = []
+    stats: Counter[str] = Counter()
+    for row, lab in zip(rows, labelled, strict=True):
+        new = lab.get("llm_label")
+        if new is None:
+            stats["unlabelled"] += 1
+            out.append(row)
+            continue
+        if new not in LABELS:
+            sys.exit(f"{row['pair_id']}: unknown LLM label {new!r}")
+        stats[f"{row['label']}->{new}"] += 1
+        out.append(row | {"label": new, "distant_label": row["label"]})
+    return out, dict(sorted(stats.items()))
+
+
 # --------------------------------------------------------------------------- #
 # I/O
 # --------------------------------------------------------------------------- #
@@ -368,6 +400,11 @@ def main() -> None:
         help="Kaggle account that owns the (private) dataset.",
     )
     parser.add_argument("--force", action="store_true", help="Overwrite an existing output directory.")
+    parser.add_argument(
+        "--llm-labels",
+        type=Path,
+        help="A scripts/label_detector_data.py output whose labels replace the train labels (ADR-025).",
+    )
     args = parser.parse_args()
     out: Path = args.out
 
@@ -434,8 +471,24 @@ def main() -> None:
     if leaked:
         sys.exit(f"dev/test passages in training pairs: {sorted(leaked)[:3]} — refusing")
 
+    train_rows = [p.row() for p in chosen["train"]]
+    train_labels: dict[str, Any] = {"source": "distant supervision (see the module docstring)"}
+    if args.llm_labels:
+        labelled = [orjson.loads(line) for line in args.llm_labels.read_bytes().splitlines() if line.strip()]
+        train_rows, changes = apply_llm_labels(train_rows, labelled, train_ids - smoke_ids)
+        summary_path = args.llm_labels.with_suffix(".summary.json")
+        summary = orjson.loads(summary_path.read_bytes()) if summary_path.is_file() else {}
+        train_labels = {
+            "source": "llm (ADR-025)",
+            "file": args.llm_labels.name,
+            "sha256": hashlib.sha256(args.llm_labels.read_bytes()).hexdigest(),
+            "model": summary.get("model"),
+            "changes": changes,
+            "note": "Added after the test freeze. Not pre-specified.",
+        }
+
     hashes = {
-        "train.jsonl": _write_jsonl(out / "train.jsonl", [p.row() for p in chosen["train"]]),
+        "train.jsonl": _write_jsonl(out / "train.jsonl", train_rows),
         "val.jsonl": _write_jsonl(out / "val.jsonl", [p.row() for p in chosen["val"]]),
         "val_llm.jsonl": _write_jsonl(
             out / "val_llm.jsonl", sorted(val_llm.values(), key=lambda r: r["pair_id"])
@@ -458,6 +511,8 @@ def main() -> None:
             "dev_runs": list(DEV_RUNS),
         },
         "counts": counts,
+        "train_labels": train_labels
+        | {"by_label": dict(sorted(Counter(r["label"] for r in train_rows).items()))},
         "val_llm": {"n": len(val_llm), "n_gold": n_llm_gold},
         "dev_pairs": {"n": len(dev_rows)},
         "sha256": hashes,
@@ -481,6 +536,7 @@ def main() -> None:
         )
     print(f"val_llm: {len(val_llm)} smoke candidates from {len(smoke_runs)} runs, {n_llm_gold} gold-correct")
     print(f"dev_pairs: {len(dev_rows)} candidates from {len(DEV_RUNS)} runs (unlabelled)")
+    print(f"train labels: {train_labels['source']} -> {train_labels.get('changes', '')}")
     print(f"wrote {out}")
 
 
