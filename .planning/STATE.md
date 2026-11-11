@@ -5,23 +5,26 @@
 See: .planning/PROJECT.md (updated 2026-08-19)
 
 **Core value:** Targeted retry must beat untargeted resampling at matched budget.
-**Current focus:** Phase 5 — Week 5, Experiments and freeze (headline comparison)
-**Scope:** Aditya Patil's slice only. Teammates' detector and validator run as stubs.
+**Current focus:** Phase 6 — paper, plus touch 2 of 2 on the frozen test split
+**Scope:** Aditya Patil's slice. Detector and verifier are now real (NLI detector `ae1bf96`,
+real judges `d814b1d`, Kaggle fine-tuned detector `bf48cb3`), not stubs.
 
-## ⚠️ DEADLINE: 2026-09-30 — HARD
+## Deadline
 
-Whole project plus paper. **14 days remaining from 2026-09-16.**
+The original hard deadline (2026-09-30) passed. No new date is recorded here —
+add it when the team fixes one.
 
 ## Current Position
 
-Phase: 5 of 6 (Week 5 — Experiments and freeze)
-Plan: 0 of 3 in Phase 5 (11 of 21 plans completed across Phases 1–3)
-Status: Active — Phases 1–3 complete (304 tests green); B0 baseline smoke evaluated; Phase 4 in stub fallback
-Last activity: 2026-09-16 — B0 evaluated, lenient contains matcher added, extract.v2 drafted
+Phase: 6 of 6 (paper and submission package)
+Status: Experiments done on dev and on test (touch 1 of 2). Full paper draft exists with
+generated tables and figures, including the test-split section.
+Last activity: 2026-10-23 — frozen test split run (`run_2026_10_22_e99a78` B0,
+`_bb2cf2` targeted, `_a0e320` random, `_9c2b00` placebo) and reported in the paper.
 
-Progress: [█████░░░░░] 52% (11 of 21 plans across 6 phases)
-
-**Days remaining: 14.** All core modules in Aditya's slice (cache, extract, retry, eval) are implemented and green.
+Headline (test): targeted and random each recover 14/30 (McNemar p=1); targeted uses about
+half the tokens per recovery (3,734 vs 7,391). Both beat placebo (4/30). No F1 difference
+between arms. Full numbers: `EXPERIMENTS.md` § Milestone results.
 
 ## Week calendar
 
@@ -30,9 +33,9 @@ Progress: [█████░░░░░] 52% (11 of 21 plans across 6 phases)
 | 1 | W1 | Aug 19-25 | Cache + cost meter; all Hard decisions made; reason codes frozen | **DONE** (commit `c9bbb5d`) |
 | 2 | W2 | Aug 26-Sep 1 | Extraction agent, `B0` baseline, BioRED ingest | **DONE** (run `run_2026_09_13_a08451`) |
 | 3 | W3 | Sep 2-8 | Retry controller, retry prompts, `A4-random` — against stubs | **DONE** (commit `9e1deb3`, `ef22045`) |
-| 4 | W4 | Sep 9-15 | Real detector/validator wired; annotation hours | **Stub fallback** (blocked on Prathmesh/Priyansh) |
-| 5 | W5 | Sep 16-22 | `k` sweep, headline comparison | **IN PROGRESS** (Week 5 checkpoint: Sep 22) |
-| 6 | W6 | Sep 23-30 | Paper from `paper/NOTES.md`; submission package | **PENDING** |
+| 4 | W4 | Sep 9-15 | Real detector/validator wired; annotation hours | **DONE late** (commits `ae1bf96`, `d814b1d`, Sep 17-18) |
+| 5 | W5 | Sep 16-22 | `k` sweep, headline comparison | **DONE** (dev controls `40c8205` Sep 23; test touch 1 `95c570c` Oct 23) |
+| 6 | W6 | Sep 23-30 | Paper from `paper/NOTES.md`; submission package | **IN PROGRESS** (full draft `2e5a961`, test section `8beea00`) |
 
 ## Performance Metrics
 
@@ -48,13 +51,16 @@ Progress: [█████░░░░░] 52% (11 of 21 plans across 6 phases)
 | 1 | W1 | 4 | 4 | Complete (`[cache]`, `[prompts]`, `[common]`) |
 | 2 | W2 | 4 | 4 | Complete (`[extract]`, `[ingest]`, `[eval]`) |
 | 3 | W3 | 3 | 3 | Complete (`[retry]`, `[prompts]`) |
-| 4 | W4 | 3 | 0 | Blocked on external B-01/B-02/B-03 (stub judges operational) |
-| 5 | W5 | 3 | 0 | In progress (`[exp]`, `[paper]`) |
-| 6 | W6 | 4 | 0 | Pending (`[paper]`, `[admin]`) |
+| 4 | W4 | 3 | — | Done late — real judges wired |
+| 5 | W5 | 3 | — | Done (`[exp]`) |
+| 6 | W6 | 4 | — | In progress (`[paper]`, `[admin]`) |
 
-**Recent Trend:** no execution history yet.
+Plan counts for Phases 4-6 were not tracked per plan; see git history.
 
 ## Accumulated Context
+
+> Note (2026-11-11): the Decisions and Blockers sections below are the 2026-08-19 snapshot,
+> kept for history. `docs/DECISIONS.md` is the live record.
 
 ### Decisions
 
@@ -77,10 +83,11 @@ this one shapes the result), D-09, D-10, D-11, D-12.
 
 ### Pending Todos
 
-- Commit `docs/DECISIONS.md`, `.planning/`, `paper/NOTES.md` — all untracked
-- Consider gitignoring `.semgrep/` — plugin OAuth state, not project content
+- Run touch 2 of 2 on the frozen test split
+- Finish the Review-1 report (still "pending" in `EXPERIMENTS.md` § Milestone results)
 - Write the master-guide deviations as ADRs — they must appear in the paper's limitations either way
-- **`docs/LITERATURE.md` does not exist.** Zero citations verified. Task P0.2, Sakshant
+- Done since 2026-08-19: `docs/DECISIONS.md`, `.planning/`, `paper/NOTES.md` committed;
+  `.semgrep/` gitignored; `docs/LITERATURE.md` written (`b94390f`)
 
 ### Blockers/Concerns
 
@@ -108,7 +115,7 @@ Accepted deliberately — there is no week available to wait.
 | Category | Item | Status | Deferred At |
 |----------|------|--------|-------------|
 | Scope | Cross-domain Wikidata study | Cut | ADR-017 says it goes first |
-| Scope | Fine-tuned encoder detector | Cut | 6 GB VRAM, no time. NLI only |
+| Scope | Fine-tuned encoder detector | Un-cut — built on a free Kaggle GPU (`bf48cb3`) | was: 6 GB VRAM, no time |
 | Scope | Dashboard, KG browser, Neo4j demo | Cut | ADR-013: "critical path of nothing" |
 | Scope | Baselines B1-B3, ablations A0-A3 | Cut | Keeping B0, A4-random, full VeriKG |
 | Scope | Human-review workload study | Cut | Needs a review queue and spare people |
@@ -119,10 +126,8 @@ Full list with reasons: `.planning/ROADMAP.md` § "What was cut and why".
 
 ## Session Continuity
 
-Last session: 2026-08-19
-Stopped at: Roadmap recompressed from 26 weeks to 6 after the Sep 30 deadline surfaced.
-`paper/NOTES.md` created as the capture file — content and citations only, no paper prose, per
-explicit instruction not to write the paper yet.
+Last session: 2026-11-11 (STATE.md re-synced; last real work 2026-10-23)
+Stopped at: frozen test split touch 1 of 2 run and written into the paper (`8beea00`).
 
-Next: (1) get the team to accept the pulled-forward blocker dates, (2) chase B-06,
-(3) settle D-03 and D-01 before writing any cached call.
+Next: (1) run test-split touch 2 of 2, (2) finish the Review-1 report,
+(3) record the new deadline here once the team sets it.
