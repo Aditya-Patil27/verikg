@@ -12,11 +12,15 @@ takes the name from ``cfg.llm.provider`` and has no fallback.
 
 from __future__ import annotations
 
+import os
+
 from verikg.common.llm import LLMProvider
 from verikg.common.providers.claude import AnthropicProvider
 from verikg.common.providers.gemini import GeminiProvider
 from verikg.common.providers.openai_compat import ENDPOINTS, OpenAICompatProvider
 from verikg.common.providers.stub import StubProvider
+
+MODAL_BASE_URL_ENV = "MODAL_VLLM_BASE_URL"
 
 __all__ = ["AnthropicProvider", "GeminiProvider", "OpenAICompatProvider", "StubProvider", "make_provider"]
 
@@ -34,9 +38,18 @@ def make_provider(name: str) -> LLMProvider:
         return GeminiProvider()
     if name == "anthropic":
         return AnthropicProvider()
+    if name == "modal":
+        # Self-hosted vLLM on Modal (scripts/modal_vllm.py). The URL is per Modal
+        # workspace, so it comes from the environment, not this file.
+        base_url = os.environ.get(MODAL_BASE_URL_ENV, "").strip()
+        if not base_url:
+            raise ValueError(
+                f"{MODAL_BASE_URL_ENV} is not set; deploy scripts/modal_vllm.py and put <URL>/v1 in .env"
+            )
+        return OpenAICompatProvider("modal", base_url=base_url, api_key_env="MODAL_VLLM_API_KEY")
     if name in ENDPOINTS:
         base_url, api_key_env = ENDPOINTS[name]
         # ``name`` is one of ENDPOINTS' keys, each a member of ``Provider``.
         return OpenAICompatProvider(name, base_url=base_url, api_key_env=api_key_env)  # type: ignore[arg-type]
-    known = sorted({"stub", "gemini", "anthropic", *ENDPOINTS})
+    known = sorted({"stub", "gemini", "anthropic", "modal", *ENDPOINTS})
     raise ValueError(f"unknown LLM provider {name!r}; known providers: {', '.join(known)}")

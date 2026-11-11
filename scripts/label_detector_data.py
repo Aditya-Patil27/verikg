@@ -38,6 +38,12 @@ usage:
   uv run python scripts/label_detector_data.py                     # the full pos set
   uv run python scripts/label_detector_data.py --dry-run           # count calls, spend nothing
   uv run python scripts/label_detector_data.py --model haiku --limit 30 --calls-per-minute 20
+  uv run python scripts/label_detector_data.py --model haiku --thinking minimal --batch-api  # half price
+
+``--batch-api`` (Claude only) sends every uncached call as one Message Batch at
+half price, writes each answer into the same cache, then labels from the cache.
+It makes no live calls. If the wait is interrupted, rerun with ``--batch-id``
+(printed at the start) to collect that batch instead of paying for a new one.
 
 Results from this are *added after the freeze*. Report them that way.
 """
@@ -66,6 +72,8 @@ MODELS: Final[dict[str, tuple[str, str]]] = {
     # a model trained on its labels is a Derivative and must say
     # "Built with Muse Spark Open" and ship the Muse licence.
     "muse-spark": ("baseten", "meta-models/muse-spark-open-1026"),
+    # Self-hosted on Modal credits (scripts/modal_vllm.py). Apache 2.0, non-thinking.
+    "qwen3-30b": ("modal", "Qwen/Qwen3-30B-A3B-Instruct-2507"),
 }
 
 SYSTEM_PROMPT: Final[str] = """\
@@ -189,6 +197,55 @@ def summarize(rows_out: Sequence[dict[str, Any]], kinds: set[str], attempted: se
     return {kind: dict(sorted(counts.items())) for kind, counts in sorted(agreement.items())}
 
 
+def run_batch(
+    client: Any, cache: Any, reqs: Sequence[Any], batch_id: str | None
+) -> tuple[set[int], dict[str, Any]]:
+    """Send the uncached requests as one Message Batch and cache every good answer.
+
+    Returns the indexes of requests answered by this batch, and a record for the
+    summary. Each answer passes the same one-model check as a live call (D-01)
+    before it is written to the cache.
+    """
+    from verikg.common.llm import CachedLLMClient
+
+    todo = [i for i, req in enumerate(reqs) if cache.get(req) is None]
+    if not todo:
+        print("every call is already cached; no batch sent", file=sys.stderr)
+        return set(), {}
+    print(f"{len(todo)} uncached call(s) go into one batch", file=sys.stderr)
+
+    def status(bid: str, batch: Any) -> None:
+        counts = batch.request_counts
+        print(
+            f"batch {bid}: {batch.processing_status} "
+            f"(processing {counts.processing}, done {counts.succeeded}, errored {counts.errored})",
+            file=sys.stderr,
+        )
+
+    seen: dict[str, str] = {}
+
+    def remember(bid: str, batch: Any) -> None:
+        seen["id"] = bid
+        status(bid, batch)
+
+    results = client.provider.complete_batch([reqs[i] for i in todo], batch_id=batch_id, on_status=remember)
+    fresh: set[int] = set()
+    errors: Counter[str] = Counter()
+    for i, result in zip(todo, results, strict=True):
+        if isinstance(result, str):
+            errors[result] += 1
+            continue
+        CachedLLMClient._assert_same_model(reqs[i], result)
+        cache.put(reqs[i], result)
+        fresh.add(i)
+    return fresh, {
+        "batch_id": seen.get("id"),
+        "sent": len(todo),
+        "answered": len(fresh),
+        "errors": dict(errors),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, default=Path("data/detector/train.jsonl"))
@@ -207,6 +264,8 @@ def main() -> None:
         help="reasoning budget; for Claude, minimal turns thinking off (cheapest)",
     )
     parser.add_argument("--dry-run", action="store_true", help="count groups and calls, call nothing")
+    parser.add_argument("--batch-api", action="store_true", help="Claude only: one Message Batch, half price")
+    parser.add_argument("--batch-id", default=None, help="with --batch-api: collect this existing batch")
     args = parser.parse_args()
 
     if args.batch < 1:
@@ -220,6 +279,10 @@ def main() -> None:
     check_train_only(rows, set(orjson.loads(args.splits.read_bytes())["train"]))
 
     provider, model_id = MODELS[args.model]
+    if (args.batch_api or args.batch_id) and provider != "anthropic":
+        raise SystemExit("--batch-api / --batch-id work only with the Claude models")
+    if args.batch_id:
+        args.batch_api = True
     groups = group_by_premise(rows, kinds, args.batch)
     if args.limit is not None:
         groups = groups[: args.limit]
@@ -239,21 +302,20 @@ def main() -> None:
     from verikg.common.ratelimit import DailyLimitReached, RateLimitBudget
 
     load_dotenv()
+    cache = ResponseCache(Path("runs/.cache"))
     client = CachedLLMClient(
         make_provider(provider),
-        cache=ResponseCache(Path("runs/.cache")),
+        cache=cache,
         limiter=RateLimitBudget(calls_per_minute=args.calls_per_minute, calls_per_day=args.calls_per_day),
     )
 
     schema_mode = provider not in NO_JSON_SCHEMA_PROVIDERS
-    system_prompt = SYSTEM_PROMPT if schema_mode else SYSTEM_PROMPT + JSON_INSTRUCTION
-    llm_labels: dict[str, str] = {}
-    tokens = Counter[str]()
-    failed_calls = 0
-    stopped_early = False
-    attempted: set[str] = set()
-    for done, group in enumerate(groups, start=1):
-        req = LLMRequest(
+    # vLLM forces the schema but never shows it to the model; without the shape in the
+    # prompt Qwen opened the array and then padded with spaces or closed it empty.
+    show_shape = not schema_mode or provider == "modal"
+    system_prompt = SYSTEM_PROMPT + JSON_INSTRUCTION if show_shape else SYSTEM_PROMPT
+    reqs = [
+        LLMRequest(
             provider=provider,
             model_id=model_id,
             prompt_text=build_prompt(group),
@@ -261,16 +323,40 @@ def main() -> None:
             temperature=0.0,
             max_tokens=args.max_tokens,
             response_format=LABEL_SCHEMA if schema_mode else None,
-            thinking_level=args.thinking,
+            thinking_level=None if provider == "modal" else args.thinking,
         )
-        try:
-            resp = client.complete(req)
-        except DailyLimitReached as exc:
-            print(f"stopped after {done - 1} call(s): {exc}", file=sys.stderr)
-            stopped_early = True
-            break
-        attempted.update(row["pair_id"] for row in group)
-        tokens["cached" if resp.cached else "live"] += resp.input_tokens + resp.output_tokens
+        for group in groups
+    ]
+
+    batch_info: dict[str, Any] = {}
+    fresh: set[int] = set()
+    if args.batch_api:
+        fresh, batch_info = run_batch(client, cache, reqs, args.batch_id)
+
+    llm_labels: dict[str, str] = {}
+    tokens = Counter[str]()
+    failed_calls = 0
+    stopped_early = False
+    attempted: set[str] = set()
+    for done, (group, req) in enumerate(zip(groups, reqs, strict=True), start=1):
+        if args.batch_api:
+            # Batch mode makes no live calls: an answer is in the cache or the call failed.
+            hit = cache.get(req)
+            attempted.update(row["pair_id"] for row in group)
+            if hit is None:
+                failed_calls += 1
+                continue
+            resp = hit
+        else:
+            try:
+                resp = client.complete(req)
+            except DailyLimitReached as exc:
+                print(f"stopped after {done - 1} call(s): {exc}", file=sys.stderr)
+                stopped_early = True
+                break
+            attempted.update(row["pair_id"] for row in group)
+        bucket = "batch" if done - 1 in fresh else ("cached" if resp.cached else "live")
+        tokens[bucket] += resp.input_tokens + resp.output_tokens
         labels = parse_labels(resp.text, len(group))
         if labels is None:
             failed_calls += 1
@@ -301,7 +387,7 @@ def main() -> None:
     summary = {
         "source": str(args.data),
         "model": f"{provider}:{model_id}",
-        "thinking": args.thinking,
+        "thinking": None if provider == "modal" else args.thinking,
         "kinds": sorted(kinds),
         "groups_planned": len(groups),
         "pairs_planned": n_pairs,
@@ -309,6 +395,7 @@ def main() -> None:
         "failed_calls": failed_calls,
         "stopped_early": stopped_early,
         "tokens": dict(tokens),
+        **({"batch": batch_info} if batch_info else {}),
         "agreement": summarize(rows_out, kinds, attempted),
         "note": "Added after the test freeze. Not pre-specified.",
     }

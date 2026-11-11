@@ -508,5 +508,16 @@ def test_make_provider_missing_key_raises(
 
 
 def test_make_provider_unknown_name_lists_known() -> None:
-    with pytest.raises(ValueError, match="anthropic, baseten, gemini, groq, nvidia, openrouter, stub"):
+    with pytest.raises(ValueError, match="anthropic, baseten, gemini, groq, modal, nvidia, openrouter, stub"):
         make_provider("claude")
+
+
+def test_modal_reads_its_url_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from verikg.common.providers import make_provider
+
+    monkeypatch.delenv("MODAL_VLLM_BASE_URL", raising=False)
+    with pytest.raises(ValueError, match="MODAL_VLLM_BASE_URL"):
+        make_provider("modal")
+    monkeypatch.setenv("MODAL_VLLM_BASE_URL", "https://example--verikg-vllm-serve.modal.run/v1")
+    monkeypatch.setenv("MODAL_VLLM_API_KEY", "k")
+    assert make_provider("modal").name == "modal"

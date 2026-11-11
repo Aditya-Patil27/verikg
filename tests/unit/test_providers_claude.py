@@ -159,3 +159,61 @@ def test_key_comes_from_its_own_variable_only(monkeypatch: pytest.MonkeyPatch) -
         AnthropicProvider()
     monkeypatch.setenv(API_KEY_ENV, "sk-ours")
     assert "sk-ours" not in repr(make_provider("anthropic"))
+
+
+class FakeBatches:
+    """Created -> in_progress once -> ended. Request 1 errors."""
+
+    def __init__(self) -> None:
+        self.created: list[dict[str, Any]] = []
+        self.polls = 0
+
+    def _batch(self, status: str) -> Any:
+        counts = SimpleNamespace(processing=0, succeeded=1, errored=1)
+        return SimpleNamespace(id="msgbatch_1", processing_status=status, request_counts=counts)
+
+    def create(self, requests: list[dict[str, Any]]) -> Any:
+        self.created = requests
+        return self._batch("in_progress")
+
+    def retrieve(self, batch_id: str) -> Any:
+        self.polls += 1
+        return self._batch("ended")
+
+    def results(self, batch_id: str) -> Any:
+        ok = SimpleNamespace(type="succeeded", message=SimpleNamespace(model_dump=lambda: message()))
+        return [
+            SimpleNamespace(custom_id="1", result=SimpleNamespace(type="errored")),
+            SimpleNamespace(custom_id="0", result=ok),
+        ]
+
+
+def test_batch_sends_all_requests_and_returns_answers_in_order() -> None:
+    fake = FakeBatches()
+    provider = AnthropicProvider(client=SimpleNamespace(messages=SimpleNamespace(batches=fake)))
+    seen: list[str] = []
+    out = provider.complete_batch(
+        [claude_request(), claude_request(prompt_text="PREMISE: y")],
+        on_status=lambda bid, b: seen.append(b.processing_status),
+        sleep=lambda s: None,
+    )
+    assert [r["custom_id"] for r in fake.created] == ["0", "1"]
+    assert fake.created[1]["params"]["messages"][0]["content"] == "PREMISE: y"
+    assert not isinstance(out[0], str) and out[0].output_tokens == 20
+    assert out[1] == "batch result errored"
+    assert seen == ["in_progress", "ended"]
+
+
+def test_batch_id_collects_without_creating() -> None:
+    fake = FakeBatches()
+    provider = AnthropicProvider(client=SimpleNamespace(messages=SimpleNamespace(batches=fake)))
+    provider.complete_batch([claude_request(), claude_request()], batch_id="msgbatch_1", sleep=lambda s: None)
+    assert fake.created == [] and fake.polls == 1
+
+
+def test_batch_refuses_unapproved_model_before_sending() -> None:
+    fake = FakeBatches()
+    provider = AnthropicProvider(client=SimpleNamespace(messages=SimpleNamespace(batches=fake)))
+    with pytest.raises(ValueError):
+        provider.complete_batch([claude_request(model_id="claude-opus-5-5")], sleep=lambda s: None)
+    assert fake.created == []

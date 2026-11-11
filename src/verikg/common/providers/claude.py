@@ -26,7 +26,8 @@ Rules:
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 
 from dotenv import load_dotenv
@@ -178,3 +179,69 @@ class AnthropicProvider:
                 raise AnthropicProviderError(f"Claude API failure ({type(exc).__name__})") from None
             raise
         return parse_message(req, message.model_dump(), self.name)
+
+    def complete_batch(
+        self,
+        reqs: Sequence[LLMRequest],
+        *,
+        batch_id: str | None = None,
+        poll_seconds: float = 30.0,
+        on_status: Callable[[str, Any], None] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> list[LLMResponse | str]:
+        """Send ``reqs`` as one Message Batch (half price) and wait for it to end.
+
+        Returns one entry per request, in order: an :class:`LLMResponse`, or a
+        short reason string when that request failed. ``custom_id`` is the index.
+        Pass ``batch_id`` to collect a batch that was already created (after a
+        crash or Ctrl-C) instead of paying for a new one. ``on_status`` gets the
+        batch id and the batch object after create and after every poll.
+        """
+        for req in reqs:
+            if req.provider != self.name:
+                raise ValueError(
+                    f"request is for provider={req.provider!r} but this adapter is {self.name!r}"
+                )
+        try:
+            if batch_id is None:
+                batch = self._client.messages.batches.create(
+                    requests=[
+                        {"custom_id": str(i), "params": build_request_kwargs(r)} for i, r in enumerate(reqs)
+                    ]
+                )
+                batch_id = batch.id
+            else:
+                batch = self._client.messages.batches.retrieve(batch_id)
+            while True:
+                if on_status is not None:
+                    on_status(batch_id, batch)
+                if batch.processing_status == "ended":
+                    break
+                sleep(poll_seconds)
+                batch = self._client.messages.batches.retrieve(batch_id)
+            results = list(self._client.messages.batches.results(batch_id))
+        except Exception as exc:
+            import anthropic
+
+            if isinstance(exc, anthropic.APIStatusError):
+                raise AnthropicProviderError(
+                    f"Claude batch API error {exc.status_code}: {exc.message}"
+                ) from None
+            if isinstance(exc, anthropic.APIError):
+                raise AnthropicProviderError(f"Claude batch API failure ({type(exc).__name__})") from None
+            raise
+
+        out: list[LLMResponse | str] = ["no result returned"] * len(reqs)
+        for item in results:
+            i = int(item.custom_id)
+            if not 0 <= i < len(reqs):
+                continue
+            result = item.result
+            if result.type != "succeeded":
+                out[i] = f"batch result {result.type}"
+                continue
+            try:
+                out[i] = parse_message(reqs[i], result.message.model_dump(), self.name)
+            except AnthropicProviderError as exc:
+                out[i] = str(exc)
+        return out
