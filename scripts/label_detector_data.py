@@ -62,6 +62,10 @@ MODELS: Final[dict[str, tuple[str, str]]] = {
     "haiku": ("anthropic", "claude-haiku-5-5"),
     "sonnet": ("anthropic", "claude-sonnet-5"),
     "opus": ("anthropic", "claude-opus-4-6"),
+    # No structured output: the JSON shape goes in the prompt instead. Licence:
+    # a model trained on its labels is a Derivative and must say
+    # "Built with Muse Spark Open" and ship the Muse licence.
+    "muse-spark": ("baseten", "meta-models/muse-spark-open-1026"),
 }
 
 SYSTEM_PROMPT: Final[str] = """\
@@ -81,6 +85,12 @@ abstract.
   say they are related this way.
 
 Return one label for every hypothesis number."""
+
+#: Appended to the system prompt for providers without structured output.
+JSON_INSTRUCTION: Final[str] = """
+
+Answer with JSON only, no other text, in exactly this shape:
+{"labels": [{"i": 1, "label": "entailment"}, {"i": 2, "label": "neutral"}]}"""
 
 LABEL_SCHEMA: Final[dict[str, Any]] = {
     "type": "OBJECT",
@@ -148,6 +158,9 @@ def parse_labels(text: str, n: int) -> list[str] | None:
     not exactly 1..n once each. A partial answer is thrown away whole — a
     shifted index would silently put a label on the wrong pair.
     """
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        text = text[start : end + 1]  # a model without JSON mode may wrap it in prose or a code fence
     try:
         payload = orjson.loads(text)
         items = payload["labels"]
@@ -222,6 +235,7 @@ def main() -> None:
     from verikg.common.llm import CachedLLMClient
     from verikg.common.llm_types import LLMRequest
     from verikg.common.providers import make_provider
+    from verikg.common.providers.openai_compat import NO_JSON_SCHEMA_PROVIDERS
     from verikg.common.ratelimit import DailyLimitReached, RateLimitBudget
 
     load_dotenv()
@@ -231,6 +245,8 @@ def main() -> None:
         limiter=RateLimitBudget(calls_per_minute=args.calls_per_minute, calls_per_day=args.calls_per_day),
     )
 
+    schema_mode = provider not in NO_JSON_SCHEMA_PROVIDERS
+    system_prompt = SYSTEM_PROMPT if schema_mode else SYSTEM_PROMPT + JSON_INSTRUCTION
     llm_labels: dict[str, str] = {}
     tokens = Counter[str]()
     failed_calls = 0
@@ -241,10 +257,10 @@ def main() -> None:
             provider=provider,
             model_id=model_id,
             prompt_text=build_prompt(group),
-            system_prompt=SYSTEM_PROMPT,
+            system_prompt=system_prompt,
             temperature=0.0,
             max_tokens=args.max_tokens,
-            response_format=LABEL_SCHEMA,
+            response_format=LABEL_SCHEMA if schema_mode else None,
             thinking_level=args.thinking,
         )
         try:

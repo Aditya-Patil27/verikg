@@ -53,6 +53,13 @@ def test_parse_returns_labels_in_hypothesis_order() -> None:
     assert parse_labels(_answer([(2, "neutral"), (1, "entailment")]), 2) == ["entailment", "neutral"]
 
 
+def test_parse_reads_json_wrapped_in_a_code_fence() -> None:
+    nl = chr(10)
+    fence = "`" * 3
+    text = f"Here you go:{nl}{fence}json{nl}" + _answer([(1, "neutral")]) + f"{nl}{fence}"
+    assert parse_labels(text, 1) == ["neutral"]
+
+
 @pytest.mark.parametrize(
     "text",
     [

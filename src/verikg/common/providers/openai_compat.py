@@ -82,10 +82,17 @@ ENDPOINTS: Final[dict[str, tuple[str, str]]] = {
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
     "nvidia": ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
+    # Muse Spark Open (hackathon-provisioned key). Detector relabelling only.
+    "baseten": ("https://inference.baseten.co/v1", "BASETEN_API_KEY"),
 }
 
 #: Providers whose docs list ``reasoning_effort``. NIM's do not (see module docstring).
-REASONING_EFFORT_PROVIDERS: Final[frozenset[str]] = frozenset({"groq", "openrouter"})
+REASONING_EFFORT_PROVIDERS: Final[frozenset[str]] = frozenset({"groq", "openrouter", "baseten"})
+
+#: Providers with no JSON mode or structured output. Muse Spark Open on Baseten
+#: has neither. A ``response_format`` is refused rather than dropped, so the cache
+#: never files an answer under a schema that was not applied.
+NO_JSON_SCHEMA_PROVIDERS: Final[frozenset[str]] = frozenset({"baseten"})
 
 _MAX_ERROR_BODY_CHARS: Final[int] = 500
 
@@ -222,6 +229,11 @@ def build_request_body(req: LLMRequest) -> dict[str, Any]:
             )
         body["reasoning_effort"] = req.thinking_level
     if req.response_format is not None:
+        if req.provider in NO_JSON_SCHEMA_PROVIDERS:
+            raise ValueError(
+                f"provider={req.provider!r} has no structured output; send response_format=None "
+                "and ask for JSON in the prompt"
+            )
         # D-06: strict mode is constrained decoding. Non-strict is best-effort and
         # would move malformed output from "never" to "sometimes" without a trace.
         body["response_format"] = {

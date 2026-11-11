@@ -22,7 +22,7 @@ from verikg.common.schemas import Base, CacheRef
 #: no deleting files. Nothing else in the codebase may write to this.
 CACHE_VERSION = 1
 
-Provider = Literal["gemini", "groq", "nvidia", "openrouter", "anthropic", "stub"]
+Provider = Literal["gemini", "groq", "nvidia", "openrouter", "anthropic", "baseten", "stub"]
 
 #: How hard a reasoning model may think before answering. Lower-case on purpose:
 #: it is the spelling both Gemini's ``thinkingLevel`` and the OpenAI-compatible

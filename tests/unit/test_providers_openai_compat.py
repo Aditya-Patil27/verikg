@@ -189,6 +189,13 @@ def test_wrong_provider_request_is_refused_before_any_call() -> None:
     assert calls == []
 
 
+def test_baseten_refuses_a_schema_and_sends_reasoning_effort() -> None:
+    req = groq_request(provider="baseten", thinking_level="low")
+    assert build_request_body(req)["reasoning_effort"] == "low"
+    with pytest.raises(ValueError, match="no structured output"):
+        build_request_body(groq_request(provider="baseten", response_format=EXTRACTION_SCHEMA))
+
+
 @pytest.mark.parametrize("name", sorted(ENDPOINTS))
 def test_posts_to_chat_completions_with_bearer_header(name: str) -> None:
     seen: list[httpx.Request] = []
@@ -493,5 +500,5 @@ def test_make_provider_missing_key_raises(
 
 
 def test_make_provider_unknown_name_lists_known() -> None:
-    with pytest.raises(ValueError, match="anthropic, gemini, groq, nvidia, openrouter, stub"):
+    with pytest.raises(ValueError, match="anthropic, baseten, gemini, groq, nvidia, openrouter, stub"):
         make_provider("claude")
