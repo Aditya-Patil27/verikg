@@ -35,17 +35,24 @@ individual files here as they get revisited — one file per ADR, `ADR-00N-slug.
 | 014 | Hydra configs + a plain-file experiment tracker | Accepted |
 | 015 | Docker Compose + Makefile as the reproducibility contract | Accepted |
 | 016 | Licence-aware release: identifiers and code, never restricted content | Accepted |
-| 017 | Two domains, biomedical primary | Accepted |
+| 017 | Two domains, biomedical primary | **Superseded by 023** |
 | 018 | Conformal / calibrated abstention for the detector | **Proposed** |
-| 019 | Free-tier hosted LLMs only; one provider and one pinned version per run | **Proposed** |
+| 019 | Free-tier hosted LLMs only; one provider and one pinned version per run | Accepted · **pinned by 022** |
 | 020 | Cost is measured in tokens; money is a derived shadow price | Accepted |
 | 021 | The cache key is the whole request; "params" defined exhaustively | Accepted |
+| 022 | The extraction model is Groq `openai/gpt-oss-120b` | Accepted |
+| 023 | One domain: biomedical only; the Wikidata study is cut | Accepted |
+| 024 | Two retry controls (random, placebo) replace B1–B3; A0–A3 scored offline | Accepted |
+| 025 | Detector training labels from a 2-of-3 vote of large models | **Proposed** |
 
 019-021 are the ₹0 amendments, split out as files because they revise decisions
 that still live in Master Guide §5. Read 001 with 019, 009 with 021, and 010 with
 020 -- each of the originals rests on a premise that has since moved.
 
-**019 is Proposed, not Accepted.** It becomes Accepted when one live call is made
-and `llm.model_id` is pinned in `configs/base.yaml`, which is still `???`.
+**019 was Proposed until 022 pinned the model** (2026-09-14). 022 also moved the
+provider from Gemini to Groq.
 
-New ADRs start at 022. Copy `TEMPLATE.md`.
+022-025 record where the project left the Master Guide. Each one names the guide
+section it changes.
+
+New ADRs start at 026. Copy `TEMPLATE.md`.

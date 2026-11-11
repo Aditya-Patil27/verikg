@@ -1,6 +1,6 @@
 # ADR-019 — Free-tier hosted LLMs only; one provider and one pinned version per run
 
-- **Status:** Proposed — becomes Accepted when `llm.model_id` is filled in below
+- **Status:** Accepted — pinned by ADR-022 (2026-09-14), which also changed the provider to Groq
 - **Date:** 2026-08-20
 - **Deciders:** Aditya Patil
 - **Affects:** ADR-001 (amends), FR-2, FR-3.1, NFR-1, NFR-2, O5, `configs/base.yaml`

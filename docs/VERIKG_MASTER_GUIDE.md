@@ -698,7 +698,7 @@ Format: Context · Decision · Consequences · Alternatives. Status: `Accepted` 
 ---
 
 ### ADR-017 — Two domains, biomedical primary
-**Status:** Accepted
+**Status:** Superseded by [ADR-023](adr/ADR-023-biomedical-only.md) — biomedical only
 
 **Context.** Two domains double the evaluation and annotation cost, but a single-domain result invites "does it generalize?" and creates a single point of licence failure.
 
