@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Tokens are space-separated RGB so Tailwind can apply opacity (bg-panel/60).
+   Dark is the default world (the demo room's palette); light is a full,
+   separately chosen set, not an automatic inversion. Series slots s1..s5 are
+   the validated categorical palette, stepped per mode. Status colours
+   (accept / reject / retry) are reserved for verdicts and always ship with an
+   icon and a label. */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: 8 12 16;
+  --panel: 16 22 28;
+  --panel-2: 22 30 38;
+  --line: 33 45 55;
+  --line-2: 49 64 76;
+  --ink: 234 240 244;
+  --ink-2: 147 165 179;
+  --ink-3: 120 138 155;
+  --accept: 45 212 191;
+  --reject: 255 93 108;
+  --retry: 255 179 64;
+  --focus: 56 189 248;
+  --s1: 57 135 229;
+  --s2: 217 89 38;
+  --s3: 25 158 112;
+  --s4: 201 133 0;
+  --s5: 213 81 129;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: 244 246 248;
+  --panel: 255 255 255;
+  --panel-2: 238 242 245;
+  --line: 221 227 232;
+  --line-2: 197 206 214;
+  --ink: 13 20 25;
+  --ink-2: 68 82 94;
+  --ink-3: 96 110 122;
+  --accept: 13 128 116;
+  --reject: 200 36 56;
+  --retry: 168 98 0;
+  --focus: 3 105 161;
+  --s1: 42 120 214;
+  --s2: 235 104 52;
+  --s3: 27 175 122;
+  --s4: 237 161 0;
+  --s5: 232 123 164;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-bg text-ink font-display antialiased;
+    font-feature-settings: "tnum" 0;
+  }
+  :focus-visible { outline: 2px solid rgb(var(--focus)); outline-offset: 2px; border-radius: 4px; }
+  ::selection { background: rgb(var(--focus) / 0.3); }
+  table { border-collapse: collapse; }
+}
+
+@layer components {
+  .card { @apply rounded-lg border border-line bg-panel; }
+  .eyebrow { @apply font-mono text-2xs font-medium uppercase tracking-[0.14em] text-ink3; }
+  .num { font-variant-numeric: tabular-nums; }
+  .link { @apply text-focus underline-offset-2 hover:underline; }
+  .btn {
+    @apply inline-flex items-center gap-2 rounded-md border border-line2 bg-panel2 px-3 py-1.5 text-sm font-medium text-ink2
+      transition-colors hover:border-ink3 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary { @apply border-transparent bg-ink text-bg hover:bg-ink/90 hover:text-bg; }
+  .input {
+    @apply w-full rounded-md border border-line2 bg-bg px-3 py-2 text-sm text-ink placeholder:text-ink3
+      focus:border-focus focus:outline-none;
+  }
+  .th { @apply px-3 py-2 text-left font-mono text-2xs font-medium uppercase tracking-wider text-ink3; }
+  .td { @apply border-t border-line px-3 py-2 align-top; }
+  .skeleton { @apply animate-pulse rounded bg-panel2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

@@ -66,3 +66,7 @@ Thumbs.db
 .semgrep/
 .claude/settings.local.json
 .planning/todos/
+
+# dashboard build output (make ui)
+frontend/out/
+frontend/tsconfig.tsbuildinfo
