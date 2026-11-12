@@ -1,7 +1,7 @@
 # VeriKG — the reproducibility contract (ADR-015).
 # Anything a teammate or a reviewer needs to do is one target here.
 
-.PHONY: help setup lint type test smoke dev trajectory reproduce figures tables paper schemas schemas-check data-manifest data-check leakage-lint ci clean detector-data detector-upload detector-train detector-fetch detector-eval detector-model
+.PHONY: help setup lint type test smoke dev trajectory reproduce figures tables paper schemas schemas-check data-manifest data-check leakage-lint ci clean detector-data detector-upload detector-train detector-fetch detector-eval detector-model review-gold ui serve
 
 help:  ## Show this help
 	@uv run python -c "import re;[print(f'  {m[1]:<16}{m[2]}') for l in open('Makefile',encoding='utf-8') for m in [re.match(r'^([a-z-]+):.*?## (.*)',l)] if m]"
@@ -77,6 +77,19 @@ detector-model:  ## Download the fine-tuned PubMedBERT checkpoint (~420 MB) for 
 
 detector-eval:  ## Score the Kaggle detector against dev gold -> runs/detector_eval.json
 	uv run python scripts/eval_detector.py --force
+
+# --- dashboard (FR-10) ------------------------------------------------------
+# Read-only. The API never opens the gold file: eval writes review_gold.json
+# for dev/train runs only, and the API refuses to show test gold (ADR-007).
+
+review-gold:  ## Write per-triple gold flags (runs/*/review_gold.json) for non-test runs
+	uv run verikg review-gold runs/run_*
+
+ui:  ## Build the dashboard into frontend/out (needs Node 20+)
+	cd frontend && npm ci && npm run build
+
+serve:  ## Serve the API and the built dashboard on http://127.0.0.1:8000
+	uv run --extra api verikg serve
 
 figures:  ## Regenerate every figure in the paper from runs/*/results.json
 	uv run --with svglib python scripts/make_figures.py

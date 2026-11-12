@@ -25,6 +25,12 @@ detect = [
     "sentencepiece>=0.2",     # DeBERTa-v3's tokenizer
     "protobuf>=4.25",
 ]
+# FR-10 service and dashboard. A convenience layer (FR-10.4): no result depends on it.
+# Install with `uv sync --extra api`, then `verikg serve`.
+api = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
@@ -77,6 +83,16 @@ follow_imports = "skip"
 # adds svglib for that one command, and neither package ships type hints.
 module = ["svglib.*", "reportlab.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# scripts/modal_vllm.py runs on Modal (`modal deploy`), never inside verikg, so
+# the Modal SDK is not a dependency. Its decorators are untyped without it.
+module = ["modal", "modal.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["modal_vllm"]
+disallow_untyped_decorators = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

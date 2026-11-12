@@ -31,6 +31,7 @@ _EXIT_PROVIDER = 4
 #: Module-level singleton: a Typer call in a default with a mutable annotation
 #: trips ruff's B008. Hoisting it is the fix bugbear itself recommends.
 _OVERRIDES = typer.Argument(None, help="Hydra-style overrides, e.g. run.split=dev")
+_RUN_DIRS = typer.Argument(..., help="Run directories, e.g. runs/run_*")
 
 
 @app.command()
@@ -130,6 +131,53 @@ def eval_run(
         raise typer.Exit(_EXIT_USAGE) from exc
     typer.echo(format_summary(report))
     typer.echo(f"\nwrote {path}")
+
+
+@app.command("review-gold")
+def review_gold(
+    run_dirs: list[str] = _RUN_DIRS,
+    data_root: str = typer.Option(
+        "data/biored", "--data", help="Directory with splits.json and reference_relations.jsonl."
+    ),
+) -> None:
+    """Write RUN_DIR/review_gold.json (per-triple gold flags) for the dashboard. Test runs are skipped."""
+    from verikg.eval.review import review_run, write_review
+
+    failed = 0
+    for run_dir in run_dirs:
+        target = Path(run_dir)
+        if not (target / "config.json").is_file():
+            continue
+        try:
+            path = write_review(target, review_run(target, Path(data_root)))
+        except (ValueError, FileNotFoundError) as exc:
+            if "held out" in str(exc):
+                typer.echo(f"skip  {target.name}: held-out split (ADR-007)")
+                continue
+            typer.echo(f"error {target.name}: {exc}", err=True)
+            failed += 1
+            continue
+        typer.echo(f"wrote {path}")
+    if failed:
+        raise typer.Exit(_EXIT_USAGE)
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address. Keep it local: there is no auth."),
+    port: int = typer.Option(8000, "--port"),
+    runs_root: str = typer.Option("runs", "--runs"),
+    data_root: str = typer.Option("data/biored", "--data"),
+) -> None:
+    """Serve the read-only dashboard API and the built UI (FR-10). Needs `uv sync --extra api`."""
+    try:
+        import uvicorn
+
+        from verikg.api.app import create_app
+    except ImportError as exc:
+        typer.echo(f"error: {exc}. Install the extra: uv sync --extra api", err=True)
+        raise typer.Exit(_EXIT_USAGE) from exc
+    uvicorn.run(create_app(runs_root=Path(runs_root), data_root=Path(data_root)), host=host, port=port)
 
 
 if __name__ == "__main__":
