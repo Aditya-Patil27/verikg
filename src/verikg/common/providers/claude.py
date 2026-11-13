@@ -1,26 +1,34 @@
 """Adapter for the Claude API, through the official ``anthropic`` SDK.
 
-Added 2026-11-11 for one job: a second labeller for the detector training data
-(``scripts/label_detector_data.py``). It is not the run model (D-01 stays
-gpt-oss-120b) and nothing in the pipeline uses it.
+Added 2026-11-11 as a second labeller for the detector training data
+(``scripts/label_detector_data.py``). Since 2026-11-13 it is also the run model:
+``llm.provider=anthropic llm.model_id=claude-haiku-5-5`` (ADR-026).
 
 Rules:
 
-* **Three models only.** :data:`ALLOWED_MODELS` is the list the project lead
+* **Approved models only.** :data:`ALLOWED_MODELS` is the list the project lead
   approved for the org credits. Any other model id is refused before a call.
+  ``claude-sonnet-5-5`` was added on 2026-11-13 for the cross-model runs (ADR-026).
 * **Own key variable.** The key is read from ``VERIKG_ANTHROPIC_API_KEY``, never
   ``ANTHROPIC_API_KEY``. The shell may already have an ``ANTHROPIC_API_KEY`` that
   belongs to someone else's account, and ``load_dotenv`` does not override it.
 * **No sampling parameters are sent.** Sonnet 5 and Haiku 5.5 answer a non-default
   ``temperature`` or ``top_p`` with a 400, and Opus 4.6 does not allow them with
   thinking on. ``temperature`` stays in the request (and so in the cache key) but
-  has no effect here. A ``top_p`` or ``seed`` is refused, so the cache never
-  records a setting that was not applied.
+  has no effect here: Claude samples at its API default. A ``top_p`` is refused.
+* **A ``seed`` is a cache-key field only.** The Claude API has no seed. The retry
+  loop sends an attempt-distinct seed so a resample is a new call, not a cache
+  hit. Here it does exactly that and nothing more: it is not sent, so the
+  resample is ordinary default-temperature sampling (added 2026-11-13, when the
+  loop moved to Claude; see ADR-026).
 * **No fallbacks.** One model per run (D-01). ``model_id`` comes from the response.
 * **Token counts are real (D-02).** ``output_tokens`` already includes thinking.
   Cache-read and cache-write input tokens are added to ``input_tokens``.
-* A refusal, a ``max_tokens`` cut, or an empty answer is a failed call. A cut-off
-  JSON object is never passed on as if it were whole.
+* **A refusal is an answer, not a crash.** It comes back with empty text and
+  ``finish_reason="refusal:<category>"``; the extractor records it and the run
+  goes on. A ``max_tokens`` cut comes back flagged ``truncated`` and is treated
+  as malformed, so a cut-off JSON object is never taken as whole. An empty
+  answer for any other reason is a failed call.
 """
 
 from __future__ import annotations
@@ -33,21 +41,28 @@ from typing import Any, Final
 from dotenv import load_dotenv
 
 from verikg.common.cache import cache_key
-from verikg.common.llm_types import LLMRequest, LLMResponse, Provider
+from verikg.common.llm_types import REFUSAL_FINISH, LLMRequest, LLMResponse, Provider
 from verikg.common.providers.openai_compat import openapi_to_json_schema
 
 API_KEY_ENV: Final[str] = "VERIKG_ANTHROPIC_API_KEY"
 
-ALLOWED_MODELS: Final[frozenset[str]] = frozenset({"claude-opus-4-6", "claude-sonnet-5", "claude-haiku-5-5"})
+ALLOWED_MODELS: Final[frozenset[str]] = frozenset(
+    {"claude-opus-4-6", "claude-sonnet-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
+)
 
 #: ``thinking_level`` -> (thinking config, effort). ``minimal`` turns thinking off,
 #: the cheapest setting. Haiku 5.5 allows thinking off only at effort high or below.
+#: Sonnet 5.5 rejects ``disabled`` with a 400; it takes ``between_tools`` instead
+#: (see :data:`_THINKING_OFF`).
 _THINKING: Final[dict[str, tuple[dict[str, str], str]]] = {
     "minimal": ({"type": "disabled"}, "low"),
     "low": ({"type": "adaptive"}, "low"),
     "medium": ({"type": "adaptive"}, "medium"),
     "high": ({"type": "adaptive"}, "high"),
 }
+
+#: Models whose "thinking off" is spelled differently from ``{"type": "disabled"}``.
+_THINKING_OFF: Final[dict[str, dict[str, str]]] = {"claude-sonnet-5-5": {"type": "between_tools"}}
 
 
 class AnthropicProviderError(RuntimeError):
@@ -64,8 +79,7 @@ def build_request_kwargs(req: LLMRequest) -> dict[str, Any]:
         raise ValueError(f"model {req.model_id!r} is not allowed; use one of {sorted(ALLOWED_MODELS)}")
     if req.top_p is not None:
         raise ValueError("top_p is not sent to Claude (the 5.x models reject it); leave it None")
-    if req.seed is not None:
-        raise ValueError("the Claude API has no seed parameter; leave it None")
+    # req.seed is deliberately not sent (no such parameter); it only keys the cache.
 
     kwargs: dict[str, Any] = {
         "model": req.model_id,
@@ -78,6 +92,8 @@ def build_request_kwargs(req: LLMRequest) -> dict[str, Any]:
     output_config: dict[str, Any] = {}
     if req.thinking_level is not None:
         thinking, effort = _THINKING[req.thinking_level]
+        if thinking["type"] == "disabled":
+            thinking = _THINKING_OFF.get(req.model_id, thinking)
         kwargs["thinking"] = thinking
         output_config["effort"] = effort
     if req.response_format is not None:
@@ -102,10 +118,21 @@ def _usage_int(usage: Mapping[str, Any], field: str, *, required: bool) -> int:
 def parse_message(
     req: LLMRequest, message: Mapping[str, Any], provider: Provider = "anthropic"
 ) -> LLMResponse:
-    """Turn a ``Message`` (as a dict, ``message.model_dump()``) into an :class:`LLMResponse`."""
+    """Turn a ``Message`` (as a dict, ``message.model_dump()``) into an :class:`LLMResponse`.
+
+    A refusal comes back as an answer with empty text and ``finish_reason``
+    ``refusal:<category>``; a ``max_tokens`` cut keeps its partial text and
+    ``finish_reason="max_tokens"``. Both are real, paid answers, so they are
+    returned (and cached) rather than raised, and the caller decides what they
+    mean: :attr:`LLMResponse.refused` and :attr:`LLMResponse.truncated`.
+    """
     stop_reason = message.get("stop_reason")
-    if stop_reason in {"refusal", "max_tokens"}:
-        raise AnthropicProviderError(f"stopped with stop_reason={stop_reason!r}; a failed call")
+    finish_reason = str(stop_reason or "unknown")
+    if stop_reason == REFUSAL_FINISH:
+        details = message.get("stop_details")
+        category = details.get("category") if isinstance(details, Mapping) else None
+        if category:
+            finish_reason = f"{REFUSAL_FINISH}:{category}"
 
     usage = message.get("usage")
     if not isinstance(usage, Mapping):
@@ -124,7 +151,9 @@ def parse_message(
         if isinstance(b, Mapping) and b.get("type") == "text" and isinstance(b.get("text"), str)
     ]
     text = "".join(texts)
-    if not text.strip():
+    if stop_reason == REFUSAL_FINISH:
+        text = ""  # whatever preceded the refusal is not an answer
+    elif not text.strip() and stop_reason != "max_tokens":
         raise AnthropicProviderError(f"no text in the answer (stop_reason={stop_reason!r}); a failed call")
 
     model = message.get("model")
@@ -137,7 +166,7 @@ def parse_message(
         output_tokens=output_tokens,
         model_id=model,
         provider=provider,
-        finish_reason=str(stop_reason or "unknown"),
+        finish_reason=finish_reason,
         # Provisional; ``ResponseCache.put`` re-stamps it.
         cache_ref=cache_key(req),
         cached=False,
@@ -241,7 +270,11 @@ class AnthropicProvider:
                 out[i] = f"batch result {result.type}"
                 continue
             try:
-                out[i] = parse_message(reqs[i], result.message.model_dump(), self.name)
+                resp = parse_message(reqs[i], result.message.model_dump(), self.name)
             except AnthropicProviderError as exc:
                 out[i] = str(exc)
+                continue
+            # The labeller has no use for a refused or cut-off answer.
+            unusable = resp.refused or resp.truncated
+            out[i] = f"stopped with stop_reason={resp.finish_reason!r}" if unusable else resp
         return out

@@ -56,7 +56,8 @@ def run_retry(
     terminations = {t.value: 0 for t in Termination}
     n = dict.fromkeys(
         (
-            "n_passages", "n_malformed_attempt0", "n_candidates_attempt0", "n_failed_attempt0",
+            "n_passages", "n_refused_attempt0", "n_malformed_attempt0",
+            "n_candidates_attempt0", "n_failed_attempt0",
             "n_accepted_attempt0", "n_retry_candidates", "n_recovered", "n_final_accepted",
             "n_anchored", "n_escalated", "n_format_repairs", "n_content_retries",
             "extra_calls", "extra_api_calls",
@@ -75,6 +76,7 @@ def run_retry(
 
             attempt_of = {c.cand_id: c.attempt_index for c in out.candidates}
             n["n_passages"] += 1
+            n["n_refused_attempt0"] += int(out.attempt0.refused)
             n["n_malformed_attempt0"] += int(out.attempt0.malformed)
             n["n_candidates_attempt0"] += out.n_candidates_attempt0
             n["n_failed_attempt0"] += out.n_failed_attempt0

@@ -7,6 +7,7 @@ changes between runs or borrows a test document, a rerun that clobbers a table.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from verikg.common.schemas import Document, Passage
 from verikg.ingest.biored import (
     SPLIT_FILES,
     Article,
+    PassageEntities,
     ReferenceRelation,
     build_splits,
     ingest,
@@ -25,6 +27,7 @@ from verikg.ingest.biored import (
     parse_bioc,
     to_document,
     to_passage,
+    to_passage_entities,
     to_reference_relations,
 )
 
@@ -175,6 +178,41 @@ def test_doc_in_two_splits_raises() -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Entity lists (ADR-027)
+# --------------------------------------------------------------------------- #
+def test_passage_entities_list_every_entity_not_only_related_ones() -> None:
+    """Tamoxifen is in no relation and is still listed, so the list does not say who is related."""
+    article = _one()
+    listed = to_passage_entities(article)
+    assert [(e.ids, e.type) for e in listed.entities] == [
+        (["672"], "GeneOrGeneProduct"),
+        (["D001943"], "DiseaseOrPhenotypicFeature"),
+        (["7157"], "GeneOrGeneProduct"),
+        (["D013629"], "ChemicalEntity"),
+    ]
+    assert listed.entities[0].mentions == ["BRCA1", "BRCA1 and TP53"]
+    assert listed.entities[3].mentions == ["Tamoxifen"]
+    in_relations = {r.entity1 for r in article.relations} | {r.entity2 for r in article.relations}
+    assert "D013629" not in in_relations
+
+
+def test_passage_entities_do_not_depend_on_the_relations() -> None:
+    doc = _doc("123")
+    (stripped,) = parse_bioc(_collection(re.sub(r"<relation .*?</relation>", "", doc, flags=re.S)))
+    assert not stripped.relations
+    assert to_passage_entities(stripped) == to_passage_entities(_one())
+
+
+def test_unlinked_mentions_are_left_out_of_the_entity_list() -> None:
+    unlinked = (
+        '<annotation id="9"><infon key="identifier">-</infon><infon key="type">ChemicalEntity</infon>'
+        f'<location offset="{len(TITLE) + 1}" length="2"/><text>We</text></annotation>'
+    )
+    listed = to_passage_entities(_one(unlinked))
+    assert [e.ids for e in listed.entities] == [["672"], ["D001943"], ["7157"], ["D013629"]]
+
+
+# --------------------------------------------------------------------------- #
 # End to end on disk
 # --------------------------------------------------------------------------- #
 def test_ingest_writes_all_outputs(tmp_path: Path) -> None:
@@ -197,6 +235,27 @@ def test_ingest_writes_all_outputs(tmp_path: Path) -> None:
     lines = (out / "reference_relations.jsonl").read_bytes().splitlines()
     assert len(lines) == 10
     ReferenceRelation.model_validate(orjson.loads(lines[0]))
+
+    listed = [
+        PassageEntities.model_validate(orjson.loads(x))
+        for x in (out / "entities.jsonl").read_bytes().splitlines()
+    ]
+    assert {e.passage_id for e in listed} == {f"psg:pubmed:{n}:0" for n in (10, 20, 30, 40, 50)}
+    assert all(len(e.entities) == 4 for e in listed)
+
+
+def test_entities_only_adds_the_file_and_touches_nothing_else(tmp_path: Path) -> None:
+    """A folder ingested before ADR-027 gets entities.jsonl without a rebuild."""
+    raw, out = _raw_dir(tmp_path), tmp_path / "out"
+    assert main(["--raw", str(raw), "--out", str(out), "--retrieved-at", "2026-09-13T12:00:00+00:00"]) == 0
+    full = (out / "entities.jsonl").read_bytes()
+    (out / "entities.jsonl").unlink()
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+
+    assert main(["--raw", str(raw), "--out", str(out), "--entities-only"]) == 0
+    assert (out / "entities.jsonl").read_bytes() == full
+    assert {p.name: p.read_bytes() for p in out.iterdir() if p.name != "entities.jsonl"} == before
+    assert main(["--raw", str(raw), "--out", str(out), "--entities-only"]) == 2  # never overwrites
 
 
 def _raw_dir(tmp_path: Path) -> Path:

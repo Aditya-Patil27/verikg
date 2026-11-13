@@ -21,6 +21,7 @@ from verikg.common.jsonl import write_rows
 from verikg.common.reasons import ReasonCode
 from verikg.common.schemas import Candidate, Term
 from verikg.eval.pair_match import (
+    BIORED_RELATION_TYPES,
     OUTPUT_FILENAME,
     RELATION_TYPES,
     PassageScore,
@@ -28,11 +29,13 @@ from verikg.eval.pair_match import (
     bootstrap_indices,
     metrics,
     normalize_exact,
+    normalize_predicate,
     normalize_relaxed,
     score_passage,
     score_run,
     write_report,
 )
+from verikg.extract.prompt import load_prompt
 from verikg.ingest.biored import ReferenceEntity, ReferenceRelation
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -211,7 +214,14 @@ def test_relation_types_cover_exactly_the_prompts_relation_vocabulary() -> None:
     """The same one-vocabulary rule the verifier follows (test_verify_shacl.py)."""
     text = (REPO_ROOT / "prompts" / "extract.v2.md").read_text(encoding="utf-8")
     relations = re.findall(r"preferably one of:\s*([^.]+)\.", text)[1]
-    assert set(RELATION_TYPES) == {word.strip() for word in relations.split(",")}
+    v2 = {word.strip() for word in relations.split(",")}
+    v3 = {name.casefold() for name in BIORED_RELATION_TYPES}
+    assert set(RELATION_TYPES) == v2 | v3
+    # extract.v3 names every BioRED type as a label, and each label matches only itself.
+    template = load_prompt(REPO_ROOT / "prompts" / "extract.v3.md").body
+    for name in BIORED_RELATION_TYPES:
+        assert f"- {name}:" in template
+        assert RELATION_TYPES[normalize_predicate(name)] == frozenset({name})
 
 
 def test_metrics_undefined_without_denominator() -> None:

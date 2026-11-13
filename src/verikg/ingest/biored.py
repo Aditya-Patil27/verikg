@@ -30,6 +30,12 @@ truth for ADR-007 purposes: **no pipeline component may read
 reference_relations.jsonl; only eval may.** This module writes it and never
 reads it back.
 
+Entities. ``entities.jsonl`` lists EVERY annotated entity of a passage, whether
+or not a relation uses it. It is the input of the entities-given extractor
+(ADR-027). Listing only the entities that take part in a relation would tell the
+extractor which ones matter; that file would be ground truth. This one is not
+conditioned on the relations at all.
+
 Splits. BioRED's own train/dev/test, by ``doc_id``. ``smoke`` is drawn from
 train only, deterministically (lowest PMIDs first), so fast-loop iteration can
 never touch dev or test.
@@ -63,6 +69,7 @@ __all__ = [
     "SMOKE_SIZE",
     "Article",
     "Mention",
+    "PassageEntities",
     "RawRelation",
     "ReferenceEntity",
     "ReferenceRelation",
@@ -75,6 +82,7 @@ __all__ = [
     "summarize",
     "to_document",
     "to_passage",
+    "to_passage_entities",
     "to_reference_relations",
 ]
 
@@ -93,7 +101,10 @@ DOCUMENTS_FILE = "documents.jsonl"
 PASSAGES_FILE = "passages.jsonl"
 REFERENCE_FILE = "reference_relations.jsonl"
 SPLITS_FILE = "splits.json"
-OUTPUT_FILES = (DOCUMENTS_FILE, PASSAGES_FILE, REFERENCE_FILE, SPLITS_FILE)
+ENTITIES_FILE = "entities.jsonl"
+OUTPUT_FILES = (DOCUMENTS_FILE, PASSAGES_FILE, REFERENCE_FILE, SPLITS_FILE, ENTITIES_FILE)
+#: BioRED writes "-" (or nothing) for a mention it could not link to a concept.
+_NO_CONCEPT = frozenset({"", "-"})
 
 #: The only passage layout accepted. See the module docstring, "Text layout".
 _PASSAGE_TYPES = ["title", "abstract"]
@@ -171,6 +182,20 @@ class ReferenceRelation(Base):
     novelty: Literal["Novel", "No"]
     entity1: ReferenceEntity
     entity2: ReferenceEntity
+    source: Literal["biored"] = "biored"
+
+
+class PassageEntities(Base):
+    """Every annotated entity of one passage (ADR-027). An extractor INPUT, not ground truth.
+
+    One entry per concept ID, in order of first mention. Built from the mention
+    annotations alone: ``to_passage_entities`` never looks at ``Article.relations``,
+    so the list says nothing about which entities are related.
+    """
+
+    passage_id: PassageId
+    doc_id: DocId
+    entities: list[ReferenceEntity]
     source: Literal["biored"] = "biored"
 
 
@@ -342,6 +367,21 @@ def to_reference_relations(article: Article) -> list[ReferenceRelation]:
     return rows
 
 
+def to_passage_entities(article: Article) -> PassageEntities:
+    """All linked entities of ``article``, by concept ID, in order of first mention.
+
+    Reads ``article.mentions`` only. Mentions BioRED could not link to a concept
+    (identifier ``-``) are left out: they have no ID to group surfaces under.
+    """
+    ordered = sorted(article.mentions, key=lambda m: m.start)
+    concept_ids = dict.fromkeys(cid for m in ordered for cid in m.ids if cid not in _NO_CONCEPT)
+    return PassageEntities(
+        passage_id=passage_id_for(article.pmid),
+        doc_id=doc_id_for(article.pmid),
+        entities=[_entity(article, cid)[0] for cid in concept_ids],
+    )
+
+
 # --------------------------------------------------------------------------- #
 # Splits
 # --------------------------------------------------------------------------- #
@@ -450,15 +490,31 @@ def ingest(
     documents = [to_document(a, split=s, retrieved_at=retrieved_at) for s in SPLITS for a in articles[s]]
     passages = [to_passage(a) for s in SPLITS for a in articles[s]]
     references = [r for s in SPLITS for a in articles[s] for r in to_reference_relations(a)]
+    entities = [to_passage_entities(a) for s in SPLITS for a in articles[s]]
 
     out.mkdir(parents=True, exist_ok=True)
     write_rows(out / DOCUMENTS_FILE, documents, table="documents")
     write_rows(out / PASSAGES_FILE, passages, table="passages")
     _write_new_jsonl(out / REFERENCE_FILE, references)
+    _write_new_jsonl(out / ENTITIES_FILE, entities)
     with (out / SPLITS_FILE).open("x", encoding="utf-8", newline="\n") as fh:
         fh.write(orjson.dumps(splits, option=orjson.OPT_INDENT_2).decode("utf-8"))
         fh.write("\n")
     return summarize(articles)
+
+
+def write_entities(raw_by_split: Mapping[Split, bytes], out: Path) -> int:
+    """Write only ``entities.jsonl`` into an existing ingest folder. Returns the row count.
+
+    For a folder ingested before ADR-027: the other four files stay byte-identical,
+    so runs that used them are still reproducible. Refuses to overwrite.
+    """
+    path = out / ENTITIES_FILE
+    if path.exists():
+        raise FileExistsError(f"{path} already exists")
+    return _write_new_jsonl(
+        path, (to_passage_entities(a) for s in SPLITS for a in parse_bioc(raw_by_split[s]))
+    )
 
 
 def _default_retrieved_at(raw: Path) -> datetime:
@@ -474,7 +530,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="python -m verikg.ingest.biored",
         description=(
             f"Ingest BioRED ({SOURCE_URL}) into documents.jsonl, passages.jsonl, "
-            "reference_relations.jsonl (eval-only, ADR-007) and splits.json."
+            "reference_relations.jsonl (eval-only, ADR-007), entities.jsonl (ADR-027) and splits.json."
         ),
     )
     parser.add_argument(
@@ -492,9 +548,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="DELETE the whole --out folder first, then rebuild. Without it, existing outputs are refused.",
     )
+    parser.add_argument(
+        "--entities-only",
+        action="store_true",
+        help="Write only entities.jsonl into an existing --out folder; leave the other files untouched.",
+    )
     args = parser.parse_args(argv)
     raw: Path = args.raw
     out: Path = args.out
+
+    if args.entities_only:
+        try:
+            written = write_entities(load_raw(raw), out)
+        except (FileExistsError, FileNotFoundError, KeyError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"wrote {written} rows to {out / ENTITIES_FILE}")
+        return 0
 
     if args.force and out.exists():
         if raw.resolve().is_relative_to(out.resolve()):

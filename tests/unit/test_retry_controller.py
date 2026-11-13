@@ -17,7 +17,7 @@ from verikg.common.cache import ResponseCache, cache_key
 from verikg.common.cost import CostMeter
 from verikg.common.jsonl import read_rows
 from verikg.common.llm import CachedLLMClient
-from verikg.common.llm_types import LLMRequest
+from verikg.common.llm_types import LLMRequest, LLMResponse
 from verikg.common.providers.stub import StubProvider, estimate_tokens
 from verikg.common.reasons import ReasonCode
 from verikg.common.run import RunDir
@@ -119,11 +119,24 @@ class Recorder:
         return self.fn(req)
 
 
+REFUSE = "<<refuse>>"
+
+
+class RefusingStub(StubProvider):
+    """The stub, except that a responder answer of :data:`REFUSE` comes back as a safety refusal."""
+
+    def complete(self, req: LLMRequest) -> LLMResponse:
+        resp = super().complete(req)
+        if resp.text == REFUSE:
+            return resp.model_copy(update={"text": "", "finish_reason": "refusal:bio"})
+        return resp
+
+
 def make_agent(
     responder: Callable[[LLMRequest], str], *, cache: Path | None = None, meter: CostMeter | None = None
 ) -> ExtractionAgent:
     client = CachedLLMClient(
-        StubProvider(responder=responder), cache=ResponseCache(cache) if cache else None, meter=meter
+        RefusingStub(responder=responder), cache=ResponseCache(cache) if cache else None, meter=meter
     )
     prompt = load_prompt(REPO / "prompts" / "extract.v1.md")
     return ExtractionAgent(client, prompt, ExtractorConfig(provider="stub", model_id="stub-1.0"))
@@ -251,6 +264,24 @@ def test_declined_on_explicit_empty_answer() -> None:
     (chain,) = out.chains
     assert chain.termination is Termination.DECLINED
     assert chain.steps[0].outcome == "declined" and len(out.candidates) == 1
+
+
+def test_refused_retry_ends_the_chain_as_refused() -> None:
+    def respond(req: LLMRequest) -> str:
+        return REFUSE if is_retry(req) else answer(triple("cures"))
+
+    out = process(make_controller(respond, verifiers=[RuleVerifier(["cures"])]))
+    (chain,) = out.chains
+    assert chain.termination is Termination.REFUSED and chain.disposition == "discarded"
+    assert [s.outcome for s in chain.steps] == ["refused"] and len(out.candidates) == 1
+
+
+def test_refused_attempt0_opens_no_chain_and_is_counted(tmp_path: Path) -> None:
+    results, run, recorder, _ = run_arm(tmp_path, Arm.TARGETED, lambda _req: REFUSE)
+    assert len(recorder.requests) == 1  # no format repair: a refusal is not malformed
+    assert results["n_refused_attempt0"] == 1 and results["n_malformed_attempt0"] == 0
+    assert results["extra_calls"] == 0
+    assert (run.path / TRAJECTORIES_FILENAME).read_bytes() == b""
 
 
 def test_malformed_retry_is_an_attempt_and_triggers_the_malformed_prompt() -> None:

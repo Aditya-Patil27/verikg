@@ -43,7 +43,9 @@ individual files here as they get revisited — one file per ADR, `ADR-00N-slug.
 | 022 | The extraction model is Groq `openai/gpt-oss-120b` | Accepted |
 | 023 | One domain: biomedical only; the Wikidata study is cut | Accepted |
 | 024 | Two retry controls (random, placebo) replace B1–B3; A0–A3 scored offline | Accepted |
-| 025 | Detector training labels from a 2-of-3 vote of large models | **Proposed** |
+| 025 | Detector training labels from a 2-of-3 vote of large models | Rejected (2026-11-13) |
+| 026 | Retry runs from 2026-11-13 use Claude Haiku 5.5 on donated credits | Accepted |
+| 027 | An entities-given extractor with a second pass (`extract.v3` + `glean.v1`) | Accepted for dev |
 
 019-021 are the ₹0 amendments, split out as files because they revise decisions
 that still live in Master Guide §5. Read 001 with 019, 009 with 021, and 010 with
@@ -52,7 +54,7 @@ that still live in Master Guide §5. Read 001 with 019, 009 with 021, and 010 wi
 **019 was Proposed until 022 pinned the model** (2026-09-14). 022 also moved the
 provider from Gemini to Groq.
 
-022-025 record where the project left the Master Guide. Each one names the guide
+022-027 record where the project left the Master Guide. Each one names the guide
 section it changes.
 
-New ADRs start at 026. Copy `TEMPLATE.md`.
+New ADRs start at 028. Copy `TEMPLATE.md`.

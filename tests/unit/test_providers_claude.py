@@ -69,17 +69,34 @@ def test_minimal_turns_thinking_off_and_none_sends_nothing() -> None:
     assert "thinking" not in plain and "output_config" not in plain
 
 
+def test_sonnet_5_5_turns_thinking_off_with_between_tools() -> None:
+    off = build_request_kwargs(claude_request(model_id="claude-sonnet-5-5", thinking_level="minimal"))
+    assert off["thinking"] == {"type": "between_tools"}
+    assert off["output_config"]["effort"] == "low"
+    on = build_request_kwargs(claude_request(model_id="claude-sonnet-5-5", thinking_level="low"))
+    assert on["thinking"] == {"type": "adaptive"}
+
+
 @pytest.mark.parametrize(
     "overrides",
-    [{"model_id": "claude-opus-5-5"}, {"model_id": "claude-sonnet-5-5"}, {"top_p": 0.9}, {"seed": 3}],
+    [{"model_id": "claude-opus-5-5"}, {"model_id": "claude-sonnet-4-6"}, {"top_p": 0.9}],
 )
 def test_refuses_unapproved_models_and_unsent_settings(overrides: dict[str, Any]) -> None:
     with pytest.raises(ValueError):
         build_request_kwargs(claude_request(**overrides))
 
 
-def test_allowed_models_are_the_three_approved() -> None:
-    assert {"claude-opus-4-6", "claude-sonnet-5", "claude-haiku-5-5"} == ALLOWED_MODELS
+def test_seed_keys_the_cache_but_is_not_sent() -> None:
+    from verikg.common.cache import cache_key
+
+    a, b = claude_request(seed=3), claude_request(seed=4)
+    assert "seed" not in build_request_kwargs(a)
+    assert build_request_kwargs(a) == build_request_kwargs(b)
+    assert cache_key(a) != cache_key(b)
+
+
+def test_allowed_models_are_the_approved_four() -> None:
+    assert {"claude-opus-4-6", "claude-sonnet-5", "claude-sonnet-5-5", "claude-haiku-5-5"} == ALLOWED_MODELS
 
 
 def test_parse_takes_text_model_and_real_tokens() -> None:
@@ -97,11 +114,25 @@ def test_parse_takes_text_model_and_real_tokens() -> None:
     assert resp.finish_reason == "end_turn"
 
 
+def test_refusal_is_an_empty_answer_carrying_its_category() -> None:
+    msg = message(stop_reason="refusal", stop_details={"category": "bio", "explanation": "x"})
+    resp = parse_message(claude_request(), msg)
+    assert resp.refused and not resp.truncated
+    assert (resp.text, resp.finish_reason) == ("", "refusal:bio")
+    assert resp.output_tokens == 20  # paid for, so counted (D-02)
+    bare = parse_message(claude_request(), message(stop_reason="refusal", content=[]))
+    assert bare.refused and bare.finish_reason == "refusal"
+
+
+def test_max_tokens_cut_is_flagged_truncated_with_its_partial_text() -> None:
+    cut = [{"type": "text", "text": '{"labels": ['}]
+    resp = parse_message(claude_request(), message(stop_reason="max_tokens", content=cut))
+    assert resp.truncated and not resp.refused and resp.text == '{"labels": ['
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"stop_reason": "refusal"},
-        {"stop_reason": "max_tokens"},
         {"content": [{"type": "thinking", "thinking": "hm"}]},
         {"usage": None},
         {"usage": {"input_tokens": 1}},

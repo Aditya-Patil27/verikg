@@ -77,6 +77,7 @@ from verikg.common.schemas import Candidate
 from verikg.ingest.biored import REFERENCE_FILE, SPLITS_FILE, ReferenceRelation
 
 __all__ = [
+    "BIORED_RELATION_TYPES",
     "METRIC_VERSION",
     "OUTPUT_FILENAME",
     "RELATION_MATCHERS",
@@ -158,12 +159,26 @@ MATCHERS: dict[str, tuple[Normalizer, bool, str]] = {
 }
 
 
+#: BioRED's eight relation types. prompts/extract.v3.md uses them as predicates
+#: directly (ADR-027), so under ``+rel`` each one matches itself.
+BIORED_RELATION_TYPES: tuple[str, ...] = (
+    "Association",
+    "Positive_Correlation",
+    "Negative_Correlation",
+    "Bind",
+    "Cotreatment",
+    "Comparison",
+    "Drug_Interaction",
+    "Conversion",
+)
+
 #: Our relation vocabulary (prompts/extract.v2.md rule 4) -> the BioRED relation types
 #: it can match under a ``+rel`` matcher. Fixed from BioRED's type definitions, not
 #: fitted to any split: a positive correlation raises the other entity, a negative
 #: one lowers it, an association commits to no direction, and Bind/Drug_Interaction
-#: are interactions. Nothing maps to Cotreatment, Comparison or Conversion, so +rel
-#: can never recall those.
+#: are interactions. No v2 verb maps to Cotreatment, Comparison or Conversion, so +rel
+#: can never recall those for a v2 run. The v3 labels are added below, each mapping
+#: to itself; no v2 run ever emitted one of them, so v2 scores do not move.
 RELATION_TYPES: dict[str, frozenset[str]] = {
     "increases": frozenset({"Positive_Correlation"}),
     "activates": frozenset({"Positive_Correlation"}),
@@ -175,6 +190,7 @@ RELATION_TYPES: dict[str, frozenset[str]] = {
     "associated_with": frozenset({"Association"}),
     "biomarker_of": frozenset({"Association"}),
     "interacts_with": frozenset({"Bind", "Drug_Interaction"}),
+    **{name.casefold(): frozenset({name}) for name in BIORED_RELATION_TYPES},
 }
 
 
@@ -396,7 +412,8 @@ NOTES = [
     "Pair matchers (exact, relaxed, contains) ignore the predicate: a triple counts if its subject "
     "and object match the two entities of any BioRED relation in the same abstract, in either order.",
     "+rel matchers also require the predicate to map to that relation's BioRED type (relation_types). "
-    "Nothing maps to Cotreatment, Comparison or Conversion, so +rel never recalls those.",
+    "No extract.v2 verb maps to Cotreatment, Comparison or Conversion, so +rel never recalls those "
+    "for a v2 run; extract.v3 uses the BioRED type names themselves.",
     "BioRED misses some true relations, so precision is a lower bound.",
     "BioRED relations are document-level; the two entities can sit in different sentences.",
     "Mention matching is surface-only, against the entity's mention strings in that abstract; "

@@ -141,7 +141,13 @@ def test_the_default_constraint_set_speaks_the_prompts_vocabulary() -> None:
     """
     base = yaml.safe_load((REPO_ROOT / "configs" / "base.yaml").read_text(encoding="utf-8"))
     v = ShaclVerifier(REPO_ROOT / base["verify"]["constraints"])
-    extract_prompts = sorted((REPO_ROOT / "prompts").glob("extract.v*.md"))
+    # extract.v3 (entities given, ADR-027) uses BioRED's own types and labels. It has
+    # no constraint set yet and is never run with this one, so it is not checked here.
+    extract_prompts = [
+        path
+        for path in sorted((REPO_ROOT / "prompts").glob("extract.v*.md"))
+        if "{{entities}}" not in path.read_text(encoding="utf-8")
+    ]
     assert extract_prompts
     for prompt in extract_prompts:
         types, relations = lists_after(prompt, "preferably one of:")

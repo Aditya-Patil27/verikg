@@ -99,4 +99,4 @@ def test_claude_presets_are_the_approved_models_only() -> None:
     from verikg.common.providers.claude import ALLOWED_MODELS
 
     claude = {model for provider, model in MODELS.values() if provider == "anthropic"}
-    assert claude == ALLOWED_MODELS
+    assert claude <= ALLOWED_MODELS

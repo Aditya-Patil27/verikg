@@ -134,12 +134,14 @@ class Termination(StrEnum):
     """The run-wide retry-call cap was reached (FR-6.2, "globally")."""
     REPAIRED = "repaired"
     """Passage chain only: a malformed attempt-0 answer was re-asked and came back parseable."""
+    REFUSED = "refused"
+    """The model refused the retry request on safety grounds (``LLMResponse.refused``)."""
 
 
 EquivalenceMode = Literal["exact", "surface"]
 OscillationState = Literal["triple", "triple_reason"]
 Disposition = Literal["accepted", "repaired", "discarded", "human_review"]
-StepOutcome = Literal["candidate", "malformed", "declined", "no_usable"]
+StepOutcome = Literal["candidate", "malformed", "declined", "no_usable", "refused"]
 
 
 def _norm(text: str | None) -> str:
@@ -535,7 +537,9 @@ class RetryController:
             cached=resp.cached,
             input_tokens=resp.input_tokens,
             output_tokens=resp.output_tokens,
-            outcome="malformed"
+            outcome="refused"
+            if result.refused
+            else "malformed"
             if result.malformed
             else "declined"
             if result.n_proposed == 0
@@ -584,6 +588,9 @@ class RetryController:
             attempt += 1
             chain.steps.append(step)
 
+            if result.refused:
+                self._finish(chain, Termination.REFUSED)
+                return
             if result.malformed:
                 reason, detail = ReasonCode.MALFORMED, _malformed_detail(result.response.text)
                 continue
@@ -649,6 +656,9 @@ class RetryController:
             result, step = call
             attempt += 1
             chain.steps.append(step)
+            if result.refused:
+                self._finish(chain, Termination.REFUSED)
+                return
             if result.malformed:
                 detail = _malformed_detail(result.response.text)
                 continue

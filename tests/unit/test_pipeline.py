@@ -107,6 +107,107 @@ def run_in(tmp_path: Path, cfg: dict[str, object], provider: StubProvider) -> di
     )
 
 
+B0_ENTITIES = REPO_ROOT / "configs" / "baselines" / "B0-entities.yaml"
+
+
+def test_entities_given_b0_puts_the_entity_file_into_the_prompt(tmp_path: Path) -> None:
+    """ADR-027 end to end: config -> entities.jsonl under the data root -> prompt text."""
+    ids = make_corpus(tmp_path / "data")
+    rows = [
+        {
+            "passage_id": ids[0],
+            "entities": [{"type": "ChemicalEntity", "mentions": ["Metformin", "metformin"]}],
+        },
+        {"passage_id": ids[1], "entities": []},
+    ]
+    (tmp_path / "data" / "entities.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    seen: dict[str, str] = {}
+
+    def record(req):  # type: ignore[no-untyped-def]
+        seen[req.prompt_text.split("PASSAGE\n")[-1].split("\n")[0]] = req.prompt_text
+        return '{"triples": []}'
+
+    cfg = compose_config(B0_ENTITIES, ["llm.provider=stub"])
+    assert cfg["llm"]["max_tokens"] == 8192
+    run_in(tmp_path, cfg, StubProvider(responder=record))
+    assert seen[TEXTS[0]].endswith("ENTITIES\n- ChemicalEntity: Metformin | metformin\n\nAnswer:")
+    assert seen[TEXTS[1]].endswith("ENTITIES\n(none)\n\nAnswer:")
+
+
+def test_entities_given_run_refuses_a_passage_without_an_entity_row(tmp_path: Path) -> None:
+    ids = make_corpus(tmp_path / "data")
+    (tmp_path / "data" / "entities.jsonl").write_text(json.dumps({"passage_id": ids[0], "entities": []}))
+    cfg = compose_config(B0_ENTITIES, ["llm.provider=stub"])
+    with pytest.raises(ValueError, match="no row in"):
+        run_in(tmp_path, cfg, StubProvider(responder=responder))
+
+
+B0_GLEAN = REPO_ROOT / "configs" / "baselines" / "B0-entities-glean.yaml"
+
+
+def _relation(subject: str, predicate: str, obj: str) -> dict[str, object]:
+    return {
+        "subject": {"surface": subject, "type": "ChemicalEntity"},
+        "predicate": {"surface": predicate},
+        "object": {"surface": obj, "type": "DiseaseOrPhenotypicFeature"},
+        "span_text": TEXTS[0],
+    }
+
+
+def glean_responder(req):  # type: ignore[no-untyped-def]
+    """First pass finds one pair. The second pass repeats it (reversed, relabelled) and adds one."""
+    tail = req.prompt_text.split("PASSAGE\n")[-1]
+    if not tail.startswith(TEXTS[0]):
+        return '{"triples": []}'
+    if "ALREADY FOUND" not in tail:
+        return json.dumps({"triples": [_relation("Metformin", "Negative_Correlation", "HbA1c")]})
+    assert "ALREADY FOUND\n- Metformin | Negative_Correlation | HbA1c\n" in tail
+    again = _relation("hba1c", "Association", "Metformin")
+    new = _relation("Metformin", "Negative_Correlation", "type 2 diabetes")
+    return json.dumps({"triples": [again, new]})
+
+
+def test_glean_pass_adds_new_pairs_and_drops_repeated_ones(tmp_path: Path) -> None:
+    ids = make_corpus(tmp_path / "data")
+    rows = [
+        {"passage_id": i, "entities": [{"type": "ChemicalEntity", "mentions": ["Metformin"]}]} for i in ids
+    ]
+    (tmp_path / "data" / "entities.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    cfg = compose_config(B0_GLEAN, ["llm.provider=stub"])
+    results = run_in(tmp_path, cfg, StubProvider(responder=glean_responder))
+
+    assert results["n_candidates"] == 2
+    assert results["n_proposed"] == 3
+    glean = results["glean"]
+    assert glean["prompt_id"].startswith("glean.v1#sha256:")
+    assert {k: v for k, v in glean.items() if k != "prompt_id"} == {
+        "n_calls": 2,
+        "n_refused": 0,
+        "n_malformed": 0,
+        "n_candidates_added": 1,
+        "n_repeated_pairs_dropped": 1,
+    }
+    run_dir = tmp_path / "runs" / results["run_id"]
+    first, added = list(read_rows(run_dir / "candidates.jsonl", table="candidates"))
+    assert (first.object.surface, first.prompt_id.split("#")[0]) == ("HbA1c", "extract.v3")
+    assert (added.object.surface, added.prompt_id.split("#")[0]) == ("type 2 diabetes", "glean.v1")
+    assert added.attempt_index == 0
+
+
+def test_one_pass_results_have_no_glean_block(tmp_path: Path) -> None:
+    make_corpus(tmp_path / "data")
+    results = run_in(tmp_path, compose_config(B0, ["llm.provider=stub"]), StubProvider(responder=responder))
+    assert "glean" not in results
+
+
+def test_glean_with_the_checks_on_is_refused_not_skipped(tmp_path: Path) -> None:
+    make_corpus(tmp_path / "data")
+    cfg = compose_config(ABLATIONS / "A4.yaml", [*STUB_JUDGES, "+extract.glean=prompts/glean.v1.md"])
+    with pytest.raises(ValueError, match=r"extract\.glean is only supported"):
+        run_in(tmp_path, cfg, StubProvider(responder=responder))
+    assert not (tmp_path / "runs").exists()
+
+
 def test_b0_results_are_research_grade(tmp_path: Path) -> None:
     make_corpus(tmp_path / "data")
     results = run_in(tmp_path, compose_config(B0, ["llm.provider=stub"]), StubProvider(responder=responder))

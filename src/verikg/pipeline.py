@@ -36,6 +36,7 @@ from verikg.common.ratelimit import RateLimitBudget
 from verikg.common.run import RunDir
 from verikg.common.schemas import Passage
 from verikg.extract.agent import ExtractionAgent, ExtractorConfig
+from verikg.extract.entities import load_entity_blocks
 from verikg.extract.prompt import load_prompt
 from verikg.extract.runner import run_extraction
 from verikg.retry.controller import RetryConfig, RetryController, RetryPrompts
@@ -233,6 +234,18 @@ def run_pipeline(
     cache = ResponseCache(runs_root / ".cache") if llm.get("cache", True) else None
     client = CachedLLMClient(provider, cache=cache, meter=meter, limiter=limiter)
 
+    # ADR-027: an entities-given run names the entity file, relative to the data root.
+    entities_file = cfg["extract"].get("entities")
+    entities = (
+        load_entity_blocks(data_root / entities_file, [p.passage_id for p in passages])
+        if entities_file
+        else None
+    )
+    # The second "what did you miss?" pass exists for extraction-only runs. The retry
+    # loop has no place for it yet, and saying so beats silently skipping it.
+    glean_file = cfg["extract"].get("glean")
+    if glean_file and judged:
+        raise ValueError("extract.glean is only supported with detect and verify disabled")
     agent = ExtractionAgent(
         client,
         load_prompt(REPO_ROOT / cfg["extract"]["prompt"]),
@@ -244,6 +257,8 @@ def run_pipeline(
             span_match_floor=cfg["extract"]["span_match_floor"],
             thinking_level=llm.get("thinking_level"),
         ),
+        entities=entities,
+        glean_prompt=load_prompt(REPO_ROOT / glean_file) if glean_file else None,
     )
     run = RunDir.create(cfg, runs_root=runs_root, now=now())
 

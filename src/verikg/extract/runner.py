@@ -20,7 +20,7 @@ from typing import Any
 from verikg.common.cost import CostMeter
 from verikg.common.run import COST_KEY, RunDir
 from verikg.common.schemas import Passage
-from verikg.extract.agent import ExtractionAgent
+from verikg.extract.agent import ExtractionAgent, pair_key
 
 __all__ = ["run_extraction"]
 
@@ -44,13 +44,18 @@ def run_extraction(
 
     cfg_hash = run.config_hash
     n_passages = n_malformed = n_proposed = n_invalid = n_duplicate = n_unresolved = 0
-    n_empty = n_cached = 0
+    n_empty = n_cached = n_refused = 0
+    gleans = agent.glean_prompt_id is not None
+    n_glean_calls = n_glean_refused = n_glean_malformed = n_glean_new = n_glean_repeats = 0
     scores: list[float] = []
 
     for passage in passages:
         result = agent.extract(passage, run_id=run.run_id, config_hash=cfg_hash, now=now())
         n_passages += 1
         n_cached += int(result.response.cached)
+        if result.refused:
+            n_refused += 1
+            continue
         if result.malformed:
             n_malformed += 1
             continue
@@ -63,6 +68,33 @@ def run_extraction(
             run.append("candidates", cand)
             scores.append(cand.span_match_score)
 
+        if not gleans:
+            continue
+        # Second pass (ADR-027): what did the first pass miss? A refused or broken
+        # second answer costs nothing but the call: the first pass's rows stand.
+        second = agent.glean(passage, result.candidates, run_id=run.run_id, config_hash=cfg_hash, now=now())
+        n_glean_calls += 1
+        n_cached += int(second.response.cached)
+        if second.refused:
+            n_glean_refused += 1
+            continue
+        if second.malformed:
+            n_glean_malformed += 1
+            continue
+        n_proposed += second.n_proposed
+        n_invalid += second.n_invalid
+        n_duplicate += second.n_duplicate
+        n_unresolved += len(second.unresolved_spans)
+        known = {pair_key(c) for c in result.candidates}
+        for cand in second.candidates:
+            if pair_key(cand) in known:  # the pair is already in the graph; one row per pair
+                n_glean_repeats += 1
+                continue
+            known.add(pair_key(cand))
+            n_glean_new += 1
+            run.append("candidates", cand)
+            scores.append(cand.span_match_score)
+
     summary: dict[str, Any] = {
         "system": "B0",
         "prompt_id": agent.prompt_id,
@@ -71,6 +103,8 @@ def run_extraction(
         "n_proposed": n_proposed,
         "n_passages_empty": n_empty,
         "n_cache_hits": n_cached,
+        "n_refused": n_refused,
+        "refused_rate": _rate(n_refused, n_passages),
         "malformed_rate": _rate(n_malformed, n_passages),
         "invalid_triple_rate": _rate(n_invalid, n_proposed),
         "duplicate_triple_rate": _rate(n_duplicate, n_proposed),
@@ -78,6 +112,15 @@ def run_extraction(
         "mean_span_match_score": round(mean(scores), 4) if scores else None,
         "exact_span_share": _rate(sum(s == 1.0 for s in scores), len(scores)),
     }
+    if gleans:
+        summary["glean"] = {
+            "prompt_id": agent.glean_prompt_id,
+            "n_calls": n_glean_calls,
+            "n_refused": n_glean_refused,
+            "n_malformed": n_glean_malformed,
+            "n_candidates_added": n_glean_new,
+            "n_repeated_pairs_dropped": n_glean_repeats,
+        }
     results = {**summary, COST_KEY: meter.snapshot() if meter is not None else None}
     run.write_results(results)
     return results

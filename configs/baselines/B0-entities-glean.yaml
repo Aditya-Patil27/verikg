@@ -1,0 +1,27 @@
+# @package _global_
+# B0-entities-glean — B0-entities plus one "what did you miss?" pass (ADR-027)
+# Purpose: how much recall a second call on the same passage adds.
+# Two calls per passage. The first call is B0-entities' call, byte for byte, so it
+# replays from the response cache. Entities given: never compare with B0 as if
+# both were end-to-end.
+
+defaults:
+  - /base@_here_
+  - _self_
+
+extract:
+  prompt: prompts/extract.v3.md
+  entities: entities.jsonl   # relative to the data root; every annotated entity, relation or not
+  glean: prompts/glean.v1.md # second pass; pairs the first pass has are dropped
+
+llm:
+  max_tokens: 8192           # an abstract can hold 40+ relations, each with a quoted span
+
+detect:
+  enabled: false
+
+verify:
+  enabled: false
+
+retry:
+  enabled: false

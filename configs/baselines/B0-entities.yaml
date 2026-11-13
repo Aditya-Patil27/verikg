@@ -1,0 +1,25 @@
+# @package _global_
+# B0-entities — one-shot extraction with the passage's entity list given (ADR-027)
+# Purpose: how good the graph gets when the model only has to find relations.
+# An easier task than B0. Never compare its numbers with B0's as if both were
+# end-to-end.
+
+defaults:
+  - /base@_here_
+  - _self_
+
+extract:
+  prompt: prompts/extract.v3.md
+  entities: entities.jsonl   # relative to the data root; every annotated entity, relation or not
+
+llm:
+  max_tokens: 8192           # an abstract can hold 40+ relations, each with a quoted span
+
+detect:
+  enabled: false
+
+verify:
+  enabled: false
+
+retry:
+  enabled: false

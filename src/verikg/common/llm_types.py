@@ -80,6 +80,27 @@ class LLMResponse(Base):
     output_tokens: int = Field(ge=0)
     model_id: str = Field(description="As reported by the provider. Compared against the request.")
     provider: Provider
-    finish_reason: str
+    finish_reason: str = Field(
+        description=(
+            "As reported by the provider. A safety refusal is ``refusal`` or ``refusal:<category>`` "
+            "with empty text: a real, paid, cacheable answer, not a failed call (see ``refused``)."
+        )
+    )
     cache_ref: CacheRef = Field(description="Content address of this exact request/response pair.")
     cached: bool = Field(default=False, description="True when served from disk, no API call made.")
+
+    @property
+    def refused(self) -> bool:
+        """The model declined the request on safety grounds. Its text is not an answer."""
+        return self.finish_reason.split(":", 1)[0] == REFUSAL_FINISH
+
+    @property
+    def truncated(self) -> bool:
+        """The answer hit ``max_tokens``. Whatever text came back is cut off."""
+        return self.finish_reason in TRUNCATED_FINISH
+
+
+#: ``finish_reason`` of a safety refusal, optionally followed by ``:<category>``.
+REFUSAL_FINISH = "refusal"
+#: ``finish_reason`` values meaning the answer was cut at ``max_tokens`` (OpenAI-compatible, Claude).
+TRUNCATED_FINISH = frozenset({"length", "max_tokens"})
