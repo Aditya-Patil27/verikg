@@ -1,0 +1,40 @@
+{
+  "run_id": "run_2026_11_13_b35425",
+  "config_hash": "cfg:fa845e870af1",
+  "cost": {
+    "input_tokens": 216908,
+    "output_tokens": 52047,
+    "n_calls": 50,
+    "n_cache_hits": 0,
+    "shadow_usd": null,
+    "price": null,
+    "budget_usd": 5.0
+  },
+  "system": "B0",
+  "prompt_id": "extract.v3#sha256:89beb164e829158abda013e297cca37f51c3c71c9a48dd07b9c578023ff06d8e",
+  "n_passages": 50,
+  "n_candidates": 240,
+  "n_proposed": 240,
+  "n_passages_empty": 1,
+  "n_cache_hits": 0,
+  "n_refused": 1,
+  "refused_rate": 0.02,
+  "malformed_rate": 0.0,
+  "invalid_triple_rate": 0.0,
+  "duplicate_triple_rate": 0.0,
+  "unresolved_span_rate": 0.0,
+  "mean_span_match_score": 1.0,
+  "exact_span_share": 1.0,
+  "judges": {
+    "detect": null,
+    "verify": null
+  },
+  "research_grade": true,
+  "throughput": {
+    "calls_today": 50,
+    "calls_total": 50,
+    "elapsed_s": 207.65503929999977,
+    "achieved_calls_per_hour": 866.8222095971075,
+    "sleep_s_total": 0.0
+  }
+}

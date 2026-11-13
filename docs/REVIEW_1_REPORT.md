@@ -157,13 +157,15 @@ These belong in the paper's limitations.
   - Targeted uses about half the tokens per repair: 3,734 against 7,391.
   - Both beat placebo, which repairs 4 of 30.
   - Exact F1 is 19.4–19.9% in every arm, against B0 at 19.9%. No quality difference.
-- **Fine-tuned detector.** A DeBERTa detector trained on a free Kaggle GPU ranks dev
-  candidates at AUROC 0.565, barely above chance.
-- **In progress: better training labels for the detector.** The current labels are
-  automatic and often wrong. Three large models are relabelling the training pairs,
-  and a 2-of-3 vote gives the new label. This is added after the test freeze and will
-  be reported that way.
-- **Remaining:** test touch 2 of 2, then the paper.
+- **Fine-tuned detector.** Two detectors were trained on a free Kaggle GPU. On B0's
+  first-try dev triples, PubMedBERT ranks at AUROC 0.627 and DeBERTa at 0.565.
+  Zero-shot is 0.478. Better than zero-shot, but still a weak ranker.
+- **Tried and dropped: better training labels for the detector (ADR-025).** Qwen3-30B
+  relabelled the training pairs. Retrained on those labels, PubMedBERT got worse:
+  0.590 against 0.627. The planned 2-of-3 vote was not finished. Added after the
+  test freeze, and reported that way.
+- **Remaining:** run the fine-tuned detector inside the loop on dev, then test
+  touch 2 of 2 with it, then the paper.
 
 ## Sources
 

@@ -90,6 +90,10 @@ about half the tokens per repair (3.7K vs.\ 7.4K), both beat placebo
 (4), and graph quality does not differ.
 The dev gold-match gap does not replicate: on test, 6 of the 14
 targeted repairs match a BioRED relation.
+On dev with two Claude models and the fine-tuned detector in the loop,
+the recovery order holds (targeted 31 and 26, random 19 and~9,
+placebo 8 and~5), but the detector rejects many correct triples and
+every retry arm scores below the no-retry baseline.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -164,8 +168,9 @@ We therefore treat the loop as a diagnostic question---which failures a
 reason can fix, and at what cost---and see its intended use as triage
 for a human curator: a repaired triple is a candidate to review, not a
 fact to load.
-All experiments use a free-tier LLM, cost zero rupees, and report cost
-in both tokens and calls.
+The main experiments use a free-tier LLM, cost zero rupees, and report
+cost in both tokens and calls; a later cross-model check on two Claude
+models ran on donated credits (Section~\ref{sec:claude}).
 
 We make four contributions:
 \begin{enumerate}
@@ -672,8 +677,9 @@ to 19.3\%.
 \subsection{Cost}
 \label{sec:cost}
 
-All runs use a free-tier LLM (Groq \texttt{gpt-oss-120b}), so monetary
-cost is always zero.
+All runs except those of Section~\ref{sec:claude} use a free-tier LLM
+(Groq \texttt{gpt-oss-120b}), so their monetary cost is zero.
+The Claude runs used donated API credits (about \$11 for those runs).
 We report cost in two units: retry calls, and the input plus output
 tokens of those calls.
 Tokens are more reproducible than money: a reader in 2028 can check
@@ -697,8 +703,13 @@ Replaying a run from the cache reproduces its scoring exactly.
 It does not reproduce generation: a fresh call to the provider need
 not return the same text, and the hosted model may change or be
 retired.
-All runs used \texttt{openai/gpt-oss-120b} on Groq's free tier and
-were made between 17 and 23~September~2026.
+All runs before Section~\ref{sec:claude} used
+\texttt{openai/gpt-oss-120b} on Groq's free tier; the dev runs were
+made between 17 and 23~September~2026 and the test runs on
+22~October~2026.
+The Claude runs were made on 13~November~2026; Claude takes no
+temperature or seed, so for them the cache is the only way to replay a
+run.
 The A4-random run at detector threshold~0
 (\texttt{run\_2026\_09\_23\_8ef2d8}) made 1~live API call and 144~cache
 hits: its 100 first-try extractions are shared with the other arms, and
@@ -956,8 +967,20 @@ reject 71 of the 93 recoveries that match no gold relation, and 11 of
 the 23 that do; zero-shot rejects 71 and~20.
 Two limits remain.
 An AUROC of 0.63 is still a weak ranker.
-And this is offline rescoring: the fine-tuned detector has not run
-inside the loop, so its effect on recovery and cost is unmeasured.
+And this is offline rescoring.
+Run inside the loop on two Claude models, the detector at this
+threshold lowers F1 (Section~\ref{sec:claude}).
+
+\textbf{Cleaner labels did not help.}
+After the test freeze, and not pre-specified, we asked whether the
+distant labels were the bottleneck.
+Qwen3-30B-A3B relabelled the 5{,}511 positive training pairs and changed
+2{,}832 of them.
+Retrained on those labels, PubMedBERT got worse on every population:
+0.590 against 0.627 on B0's first-try triples, 0.599 against 0.630 on
+kept triples, and 0.562 against 0.685 on recoveries.
+The three seeds do not overlap (0.561--0.590 against 0.619--0.627).
+We keep the distant-label detector.
 
 The verifier is a different story.
 It rejects 27~triples, retry recovers 20 of them, and it is the only
@@ -1117,6 +1140,125 @@ where dev left 6 and~11.
 Both counts are small, and the direction flips between splits.
 So neither split settles which arm repairs closer to gold, or which
 keeps its types.
+
+\subsection{Two Claude Models, with the Fine-Tuned Detector in the Loop}
+\label{sec:claude}
+% Sources: run_2026_11_13_{7f0324,c9fe7d,a8391b,ad2bcd} (Haiku 5.5) and
+% run_2026_11_13_{99a0b0,3dd261,46f922,3317f2} (Sonnet 5.5): results.json,
+% eval_pair_match.json; runs/paired_claude_dev.json and
+% runs/paired_sonnet_dev.json (scripts/score_paired.py). ADR-026 and its
+% amendment 1. Entities given: run_2026_11_13_{b0feb9,fa7de7,370fcf,fa9666}.
+
+After the test freeze, and not pre-specified, we reran B0 and the three
+retry arms on dev with two Claude models: Haiku~5.5
+(\texttt{claude-haiku-5-5}) and Sonnet~5.5 (\texttt{claude-sonnet-5-5}).
+Each model is its own set: every arm in a comparison uses one model,
+and no Claude number is compared with a gpt-oss number.
+Three things differ from the runs above.
+First, the fine-tuned PubMedBERT detector runs \emph{inside} the loop,
+at the threshold chosen on held-out train passages ($t{=}0.9476$).
+Second, Claude accepts no temperature or seed, so every call samples at
+the API default; the response cache is what makes these runs
+replayable.
+Third, the detector, not the verifier, now causes almost every failure:
+\texttt{NO\_SPAN\_SUPPORT} is the first reason for 185 of Haiku's 196
+failures and 145 of Sonnet's 148.
+The prompts, constraints and budget ($k{=}3$) are unchanged.
+No call was refused and no answer was malformed.
+The test split was not touched.
+
+\begin{table}[t]
+  \centering
+  \caption{B0 and the three retry arms on dev with two Claude models and
+  the fine-tuned detector in the loop ($t{=}0.9476$, $k{=}3$,
+  100~passages).
+  Failures: Haiku 196, Sonnet 148.
+  Tok/recov.: input plus output tokens of all retry calls, divided by
+  recoveries.
+  P, R, F1: exact pair matcher, \%, with a 95\% passage-bootstrap
+  interval for F1.
+  Source: \texttt{results.json} and \texttt{eval\_pair\_match.json} of
+  the eight runs listed in Section~\ref{sec:claude}.}
+  \label{tab:claude}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}llrrrrc@{}}
+    \toprule
+    Model & Arm & Recovered & Tok/recov. & P & R & F1 [95\% CI] \\
+    \midrule
+    Haiku  & B0       & ---    & ---     & 37.6 & 10.4 & 16.3 [12.9, 19.9] \\
+           & Targeted & 31/196 & 38,010  & 41.2 &  5.7 & 10.0 [7.2, 13.2] \\
+           & Random   & 19/196 & 57,149  & 45.3 &  5.7 & 10.1 [7.5, 13.3] \\
+           & Placebo  &  8/196 & 153,566 & 46.4 &  5.5 &  9.9 [7.1, 13.3] \\
+    \midrule
+    Sonnet & B0       & ---    & ---     & 60.3 & 13.8 & 22.4 [18.4, 27.0] \\
+           & Targeted & 26/148 & 29,262  & 61.2 &  7.3 & 13.1 [9.8, 16.9] \\
+           & Random   &  9/148 & 70,175  & 66.7 &  7.1 & 12.9 [9.6, 16.7] \\
+           & Placebo  &  5/148 & 135,428 & 65.5 &  6.8 & 12.3 [9.1, 15.8] \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{What replicates.}
+On both models the order is the one seen on gpt-oss: targeted retry
+recovers the most, then random resampling, then placebo
+(Table~\ref{tab:claude}).
+Targeted retry beats placebo on both (exact McNemar $p{=}0.0001$ on
+Haiku, $p{<}10^{-5}$ on Sonnet).
+Against random resampling the gap is not significant on Haiku (31 vs.\
+19, $p{=}0.088$) but is on Sonnet (26 vs.\ 9, $p{=}0.0005$).
+On Sonnet all three arms start from the same 148 first-try failures.
+On Haiku 194 of the 196 match across arms; the arms started in the
+same second, and one passage got a different first answer in each.
+Targeted retry also spends the fewest tokens per recovery on both
+models.
+
+\textbf{What does not replicate.}
+On gpt-oss, targeted retry was the cheaper arm in total.
+On Claude it makes more retry calls than random resampling: 490 vs.\
+334 on Haiku (paired difference +156, 95\% CI [+109, +200]) and 369
+vs.\ 211 on Sonnet (+158 [+123, +194]).
+In tokens the difference is not significant on Haiku (+96{,}039
+[$-$17{,}154, +200{,}332]) and is on Sonnet (+129{,}237 [+62{,}983,
++196{,}049]).
+Random resampling pays less in total but repairs less.
+
+\textbf{The detector in the loop makes the graph worse.}
+On both models every retry arm scores 6 to 10 F1 points below B0,
+and on Sonnet the intervals do not overlap B0's.
+Recall roughly halves (Haiku 10.4\% to 5.5--5.7\%; Sonnet 13.8\% to
+6.8--7.3\%).
+Precision rises, but its intervals overlap B0's.
+The cause is the detector, not the retry loop: it rejects 196 of
+Haiku's 326 first-try triples and 148 of Sonnet's 262, and retry wins
+back few of them.
+Many rejected triples were right: 61 of the 196 (Haiku) and 83 of the
+148 (Sonnet) match a BioRED relation.
+So the offline ranking gain of Section~\ref{sec:detector-result}
+(AUROC 0.63) is not enough to gate triples at this threshold.
+The stronger model is better throughout: Sonnet's B0 reaches 22.4 F1
+against Haiku's 16.3.
+
+\textbf{Entities given.}
+We also tried a different extraction setting (ADR-027): the prompt is
+given every annotated entity of the passage, never the relations, and
+uses BioRED's eight relation types.
+A second call asks what the first one missed.
+There is no detector, verifier or retry.
+\emph{These numbers are not comparable with any end-to-end number in
+this paper}, because the entities come from the gold annotation.
+With one call per passage, pair F1 is 60.5 [54.8, 66.2] on Haiku and
+66.1 [60.4, 71.6] on Sonnet.
+With the second call it is 70.0 [65.9, 73.9] and 71.5 [67.0, 75.8]
+(P 79.5 and 77.1, R 62.5 and 66.7).
+Requiring the relation type gives 52.0 and 55.8.
+For scale, proposing every allowed type pair from the entity list,
+with no model, scores 31.0.
+The prompts were tuned on 50 train abstracts; dev was scored once per
+configuration.
+The gap to end-to-end extraction (16.3 and 22.4 F1) suggests that
+finding and naming the entities is where most recall is lost, which
+agrees with Section~\ref{sec:recall-decomp}.
 
 % =========================================================================
 \section{Analysis}
@@ -1494,9 +1636,11 @@ of the current evaluation.
     100~passages.
     These are mechanism counts, not a significance test.
 
-  \item \textbf{Single model.}
-    All runs use one LLM (\texttt{gpt-oss-120b} on Groq).
-    Generalisation to other models is untested.
+  \item \textbf{One main model.}
+    The main results use one LLM (\texttt{gpt-oss-120b} on Groq).
+    Two Claude models repeat the recovery order on dev
+    (Section~\ref{sec:claude}), but with a different detector setting
+    and without temperature control, and not on test.
 
   \item \textbf{Biomedical only.}
     The original plan included a general-domain study (Wikidata).
@@ -1512,11 +1656,12 @@ of the current evaluation.
     Every other number is a dev number.
 
   \item \textbf{Zero-shot detector in the loop.}
-    Every pipeline run uses the zero-shot detector, which is inert at
-    its best setting.
+    Every gpt-oss pipeline run uses the zero-shot detector, which is
+    inert at its best setting.
     A fine-tuned encoder ranks dev triples better offline
-    (Table~\ref{tab:detector}) but has not run inside the loop, and its
-    training labels are distant.
+    (Table~\ref{tab:detector}), and its training labels are distant.
+    It ran inside the loop only on Claude, where it rejected many
+    correct triples and lowered F1 (Section~\ref{sec:claude}).
     The LLM-judge backend is not built.
     The headline claim is therefore measured against a weaker detector
     than the design intends.
@@ -1604,12 +1749,12 @@ Misses that need a new triple outnumber them 23.8 to~1
 (Section~\ref{sec:recall-decomp}).
 
 \textbf{Future work.}
-The immediate next step is to put the fine-tuned detector inside the
-loop.
-Offline it ranks dev triples better than the zero-shot model (AUROC
-0.63 against 0.48), but its effect on recovery and cost is unmeasured.
-A discriminating detector would enlarge the failure pool and give the
-loop more room to separate targeted from random retry.
+The immediate next step is a better detector threshold, or a better
+detector.
+Inside the loop on Claude, the fine-tuned detector enlarged the
+failure pool and separated targeted from random retry on Sonnet, but
+it rejected too many correct triples and lowered F1
+(Section~\ref{sec:claude}).
 Second, per-reason retry policies: the data suggest that resampling
 may be better for \texttt{RANGE\_VIOLATION}, while targeted retry
 dominates for \texttt{RELATION\_UNKNOWN} ($n{=}27$).
@@ -1632,7 +1777,10 @@ spent only on a configuration frozen on dev.
 
 \section*{Acknowledgement}
 
-All experiments ran at zero monetary cost using the Groq free tier.
+The main experiments ran at zero monetary cost using the Groq free
+tier.
+The Claude runs of Section~\ref{sec:claude} used donated Claude API
+credits.
 The BioRED corpus is a United States Government Work and is public
 domain~\cite{luo2022biored}.
 

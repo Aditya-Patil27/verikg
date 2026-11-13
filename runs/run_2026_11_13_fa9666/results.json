@@ -1,0 +1,48 @@
+{
+  "run_id": "run_2026_11_13_fa9666",
+  "config_hash": "cfg:b659308e6f2a",
+  "cost": {
+    "input_tokens": 385038,
+    "output_tokens": 45088,
+    "n_calls": 100,
+    "n_cache_hits": 100,
+    "shadow_usd": null,
+    "price": null,
+    "budget_usd": 5.0
+  },
+  "system": "B0",
+  "prompt_id": "extract.v3#sha256:89beb164e829158abda013e297cca37f51c3c71c9a48dd07b9c578023ff06d8e",
+  "n_passages": 100,
+  "n_candidates": 1024,
+  "n_proposed": 1032,
+  "n_passages_empty": 2,
+  "n_cache_hits": 100,
+  "n_refused": 0,
+  "refused_rate": 0.0,
+  "malformed_rate": 0.0,
+  "invalid_triple_rate": 0.0,
+  "duplicate_triple_rate": 0.0,
+  "unresolved_span_rate": 0.0,
+  "mean_span_match_score": 1.0,
+  "exact_span_share": 1.0,
+  "glean": {
+    "prompt_id": "glean.v1#sha256:80cc7d06409d9c334a744230b47e01ae62d6ce088d6650885645c40e0e8cfd90",
+    "n_calls": 100,
+    "n_refused": 0,
+    "n_malformed": 0,
+    "n_candidates_added": 245,
+    "n_repeated_pairs_dropped": 8
+  },
+  "judges": {
+    "detect": null,
+    "verify": null
+  },
+  "research_grade": true,
+  "throughput": {
+    "calls_today": 100,
+    "calls_total": 100,
+    "elapsed_s": 392.42063750000034,
+    "achieved_calls_per_hour": 917.3829447234402,
+    "sleep_s_total": 0.0
+  }
+}
