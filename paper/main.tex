@@ -1239,6 +1239,32 @@ So the offline ranking gain of Section~\ref{sec:detector-result}
 The stronger model is better throughout: Sonnet's B0 reaches 22.4 F1
 against Haiku's 16.3.
 
+\textbf{A lower detector threshold.}
+Replaying the first try offline, with no new calls, shows that every
+threshold above 0 lowers first-try F1 (Sonnet: 21.9 at 0, 18.0 at
+0.5, 11.9 at 0.9476).
+We therefore reran all six retry runs at threshold 0.5, with nothing
+else changed.
+The failure pool halves (Sonnet 77, Haiku 94).
+The recovery order holds again: targeted 46, random 13, placebo 6 on
+Sonnet, and 40, 27 and 7 on Haiku (McNemar targeted vs.\ random
+$p=1.0\times10^{-8}$ and $p=0.041$).
+F1 rises 4 to 6 points in every arm, but no arm reaches B0.
+On Sonnet, pair F1 is 18.8 [15.1, 23.3] (targeted), 19.0 (random) and
+18.3 (placebo), against 22.4.
+On Haiku it is 14.4, 14.8 and 13.7, against 16.3.
+Targeted retry recovers more but is no better than random on F1:
+only 12 of its 46 accepted Sonnet triples match a BioRED relation
+(random: 8 of 13), and its precision is 57.0\% against random's
+64.6\%.
+In 12 of the 46, the rejected triple was correct and the edit made it
+wrong; the edit made a wrong triple correct only once.
+The detector still rejects many correct triples at 0.5 (38 of the 77
+on Sonnet).
+The retry loop adds 0.1 to 1.2 F1 points over the first try alone
+(18.0 on Sonnet, 13.6 on Haiku).
+The threshold was chosen on dev, so these are dev numbers only.
+
 \textbf{Entities given.}
 We also tried a different extraction setting (ADR-027): the prompt is
 given every annotated entity of the passage, never the relations, and
@@ -1661,7 +1687,8 @@ of the current evaluation.
     A fine-tuned encoder ranks dev triples better offline
     (Table~\ref{tab:detector}), and its training labels are distant.
     It ran inside the loop only on Claude, where it rejected many
-    correct triples and lowered F1 (Section~\ref{sec:claude}).
+    correct triples and lowered F1, at both thresholds tried
+    (Section~\ref{sec:claude}).
     The LLM-judge backend is not built.
     The headline claim is therefore measured against a weaker detector
     than the design intends.
@@ -1749,12 +1776,11 @@ Misses that need a new triple outnumber them 23.8 to~1
 (Section~\ref{sec:recall-decomp}).
 
 \textbf{Future work.}
-The immediate next step is a better detector threshold, or a better
-detector.
+The immediate next step is a better detector.
 Inside the loop on Claude, the fine-tuned detector enlarged the
-failure pool and separated targeted from random retry on Sonnet, but
-it rejected too many correct triples and lowered F1
-(Section~\ref{sec:claude}).
+failure pool and separated targeted from random retry, but it
+rejected too many correct triples and lowered F1, even at a threshold
+of 0.5 (Section~\ref{sec:claude}).
 Second, per-reason retry policies: the data suggest that resampling
 may be better for \texttt{RANGE\_VIOLATION}, while targeted retry
 dominates for \texttt{RELATION\_UNKNOWN} ($n{=}27$).
