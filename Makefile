@@ -1,7 +1,7 @@
 # VeriKG — the reproducibility contract (ADR-015).
 # Anything a teammate or a reviewer needs to do is one target here.
 
-.PHONY: help setup lint type test smoke dev trajectory reproduce figures tables paper schemas schemas-check data-manifest data-check leakage-lint ci clean detector-data detector-upload detector-train detector-fetch detector-eval detector-model review-gold ui serve
+.PHONY: help setup lint type test smoke dev trajectory reproduce figures tables paper schemas schemas-check data-manifest data-check leakage-lint ci clean detector-data detector-upload detector-train detector-fetch detector-eval detector-model smallmodel-fetch review-gold ui serve
 
 help:  ## Show this help
 	@uv run python -c "import re;[print(f'  {m[1]:<16}{m[2]}') for l in open('Makefile',encoding='utf-8') for m in [re.match(r'^([a-z-]+):.*?## (.*)',l)] if m]"
@@ -77,6 +77,13 @@ detector-model:  ## Download the fine-tuned PubMedBERT checkpoint (~420 MB) for 
 
 detector-eval:  ## Score the Kaggle detector against dev gold -> runs/detector_eval.json
 	uv run python scripts/eval_detector.py --force
+
+# ---- ADR-028 small-model dev runs (Ollama on a Kaggle GPU) ---------------------
+# The kernel sees dev passages only, no gold. Its runs come back here and are
+# scored with `verikg eval` (ADR-007).
+
+smallmodel-fetch:  ## Download the small-model kernel's runs and logs into data/smallmodel_out/
+	kaggle kernels output aditya32211/verikg-smallmodel-dev -p data/smallmodel_out --force --file-pattern "(verikg/runs/run_[^/]+/[^/]+|\.log)$$"
 
 # --- dashboard (FR-10) ------------------------------------------------------
 # Read-only. The API never opens the gold file: eval writes review_gold.json

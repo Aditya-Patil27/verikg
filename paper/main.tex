@@ -1492,8 +1492,9 @@ A better detector---fine-tuned on labelled data or backed by an LLM
 judge---would give the loop a larger failure pool and more room for
 targeting to show a quality difference.
 Fine-tuning does give a better ranker (AUROC 0.63 against 0.48 on B0's
-first-try triples, Table~\ref{tab:detector}), but it has not yet run
-inside the loop.
+first-try triples, Table~\ref{tab:detector}).
+Inside the loop it has run only on Claude, where it lowered F1 at both
+thresholds tried (Section~\ref{sec:claude}).
 
 \textbf{The reason and its hint are the mechanism.}
 The placebo arm isolates the effect of being told the reason, with its

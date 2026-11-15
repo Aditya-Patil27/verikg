@@ -5,26 +5,40 @@
 See: .planning/PROJECT.md (updated 2026-08-19)
 
 **Core value:** Targeted retry must beat untargeted resampling at matched budget.
-**Current focus:** Phase 6 — paper, plus touch 2 of 2 on the frozen test split
+**Current focus:** Phase 6 — paper. Both test touches are used. Last open run: Qwen3.5-4B on dev (ADR-028)
 **Scope:** Aditya Patil's slice. Detector and verifier are now real (NLI detector `ae1bf96`,
 real judges `d814b1d`, Kaggle fine-tuned detector `bf48cb3`), not stubs.
 
 ## Deadline
 
-The original hard deadline (2026-09-30) passed. No new date is recorded here —
-add it when the team fixes one.
+**2026-11-20** — project delivered, paper submitted. Set 2026-11-15, after the original
+hard deadline (2026-09-30) passed.
 
 ## Current Position
 
 Phase: 6 of 6 (paper and submission package)
-Status: Experiments done on dev and on test (touch 1 of 2). Full paper draft exists with
-generated tables and figures, including the test-split section.
-Last activity: 2026-10-23 — frozen test split run (`run_2026_10_22_e99a78` B0,
-`_bb2cf2` targeted, `_a0e320` random, `_9c2b00` placebo) and reported in the paper.
+Status: The frozen test split is used up: touch 1 of 2 on gpt-oss-120b (2026-10-22), touch 2 of 2
+on Claude (2026-11-15, ADR-026). The paper has sections for both, and one for small models (`sec:small`).
+Last activity: 2026-11-15 — Claude test touch 2 and gpt-oss-20b dev arms (`0f9c747`). The
+Qwen3.5-4B dev kernel was pushed to Kaggle the same day.
 
-Headline (test): targeted and random each recover 14/30 (McNemar p=1); targeted uses about
-half the tokens per recovery (3,734 vs 7,391). Both beat placebo (4/30). No F1 difference
-between arms. Full numbers: `EXPERIMENTS.md` § Milestone results.
+Headline (test, touch 1, gpt-oss-120b): targeted and random each recover 14/30 (McNemar p=1);
+targeted uses about half the tokens per recovery (3,734 vs 7,391). Both beat placebo (4/30). No F1
+difference between arms.
+
+Test, touch 2 (Claude): Sonnet 5.5 recovers 20/8/3 of 152 (targeted/random/placebo), Haiku 5.5
+24/16/8 of 181. Every retry arm stays below B0 on F1.
+
+Dev, gpt-oss-20b (ADR-028): 106/69/10 of 160, targeted vs random p=7.4e-5, at about a quarter of the
+tokens per recovery. F1 does not rise. Full numbers: `EXPERIMENTS.md` § Milestone results.
+
+### In flight
+
+- **Qwen3.5-4B dev runs (ADR-028 am. 1).** Kaggle kernel `aditya32211/verikg-smallmodel-dev`, pushed
+  2026-11-15 05:06 UTC, status RUNNING at 10:21 UTC. The kernel stops starting attempts at 11 h, so
+  it ends by about 16:10 UTC. When it ends: `make smallmodel-fetch`, then copy
+  `data/smallmodel_out/verikg/runs/run_*` into `runs/`, then `verikg eval` on each run, paired
+  scoring, `scripts/update_experiments.py`, and add the numbers to `sec:small`.
 
 ## Week calendar
 
@@ -34,8 +48,8 @@ between arms. Full numbers: `EXPERIMENTS.md` § Milestone results.
 | 2 | W2 | Aug 26-Sep 1 | Extraction agent, `B0` baseline, BioRED ingest | **DONE** (run `run_2026_09_13_a08451`) |
 | 3 | W3 | Sep 2-8 | Retry controller, retry prompts, `A4-random` — against stubs | **DONE** (commit `9e1deb3`, `ef22045`) |
 | 4 | W4 | Sep 9-15 | Real detector/validator wired; annotation hours | **DONE late** (commits `ae1bf96`, `d814b1d`, Sep 17-18) |
-| 5 | W5 | Sep 16-22 | `k` sweep, headline comparison | **DONE** (dev controls `40c8205` Sep 23; test touch 1 `95c570c` Oct 23) |
-| 6 | W6 | Sep 23-30 | Paper from `paper/NOTES.md`; submission package | **IN PROGRESS** (full draft `2e5a961`, test section `8beea00`) |
+| 5 | W5 | Sep 16-22 | `k` sweep, headline comparison | **DONE** (dev controls `40c8205` Sep 23; test touch 1 `95c570c` Oct 23; test touch 2 `0f9c747` Nov 15) |
+| 6 | W6 | Sep 23-30 | Paper from `paper/NOTES.md`; submission package | **IN PROGRESS** (full draft `2e5a961`, test section `8beea00`, Claude and small-model sections `0f9c747`) |
 
 ## Performance Metrics
 
@@ -83,11 +97,11 @@ this one shapes the result), D-09, D-10, D-11, D-12.
 
 ### Pending Todos
 
-- Run touch 2 of 2 on the frozen test split
-- Finish the Review-1 report (still "pending" in `EXPERIMENTS.md` § Milestone results)
-- Write the master-guide deviations as ADRs — they must appear in the paper's limitations either way
-- Done since 2026-08-19: `docs/DECISIONS.md`, `.planning/`, `paper/NOTES.md` committed;
-  `.semgrep/` gitignored; `docs/LITERATURE.md` written (`b94390f`)
+- Fetch, score and write up the Qwen3.5-4B dev runs (see "In flight")
+- Done: test touch 2 of 2 (`0f9c747`); Review-1 report drafted (`63b53be`) and uploaded
+  2026-11-15; guide-deviation ADRs written (`63b53be`); fine-tuned detector run inside the loop on Claude dev (2026-11-13, lowers F1);
+  ADR-025 relabelled detector rejected; dashboard behind `verikg serve` (FR-10, `4cc0537`, `0f7ba52`);
+  `docs/DECISIONS.md`, `.planning/`, `paper/NOTES.md`, `docs/LITERATURE.md` (`b94390f`)
 
 ### Blockers/Concerns
 
@@ -116,7 +130,7 @@ Accepted deliberately — there is no week available to wait.
 |----------|------|--------|-------------|
 | Scope | Cross-domain Wikidata study | Cut | ADR-017 says it goes first |
 | Scope | Fine-tuned encoder detector | Un-cut — built on a free Kaggle GPU (`bf48cb3`) | was: 6 GB VRAM, no time |
-| Scope | Dashboard, KG browser, Neo4j demo | Cut | ADR-013: "critical path of nothing" |
+| Scope | Dashboard, KG browser, Neo4j demo | Dashboard built (`verikg serve`, FR-10); KG browser and Neo4j still cut | ADR-013: "critical path of nothing" |
 | Scope | Baselines B1-B3, ablations A0-A3 | Cut | Keeping B0, A4-random, full VeriKG |
 | Scope | Human-review workload study | Cut | Needs a review queue and spare people |
 | Requirement | EXT-07 self-consistency sampling | v2 | `[C]` priority, already off by default |
@@ -126,8 +140,8 @@ Full list with reasons: `.planning/ROADMAP.md` § "What was cut and why".
 
 ## Session Continuity
 
-Last session: 2026-11-11 (STATE.md re-synced; last real work 2026-10-23)
-Stopped at: frozen test split touch 1 of 2 run and written into the paper (`8beea00`).
+Last session: 2026-11-15 (STATE.md re-synced to `0f9c747`)
+Stopped at: test touch 2 of 2 written into the paper. The Qwen3.5-4B kernel is running on Kaggle.
 
-Next: (1) run test-split touch 2 of 2, (2) finish the Review-1 report,
-(3) record the new deadline here once the team sets it.
+Next: (1) Qwen3.5-4B results into `EXPERIMENTS.md` and `sec:small` when the kernel ends,
+(2) final paper pass and submission package by 2026-11-20.
