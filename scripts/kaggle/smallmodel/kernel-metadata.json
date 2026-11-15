@@ -1,0 +1,15 @@
+{
+  "id": "aditya32211/verikg-smallmodel-dev",
+  "title": "verikg-smallmodel-dev",
+  "code_file": "run_small.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["aditya32211/verikg-smallmodel-code"],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
