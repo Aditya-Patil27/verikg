@@ -10,6 +10,7 @@ command with `uv run --with svglib`. Without it the SVGs are still written.
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,10 @@ def dev_only(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [r for r in runs if r.get("split") == "dev"]
 
 
+# The B0 run Figure 2's caption names (gpt-oss-120b, prompt v2, dev).
+_FIG2_RUN = "run_2026_09_21_dc7bbb"
+
+
 def render_fig2_precision_recall(runs: list[dict[str, Any]], out_path: Path) -> None:
     """Figure 2: Precision and Recall across matchers for evaluated runs."""
     eval_runs = [r for r in dev_only(runs) if "eval" in r]
@@ -75,7 +80,10 @@ def render_fig2_precision_recall(runs: list[dict[str, Any]], out_path: Path) -> 
     # The newest retry run is usually the newest evaluated run, and its accepted
     # set is filtered by the judges -- a different quantity entirely.
     baselines = [r for r in eval_runs if str(r.get("system", "")).startswith("B")]
-    target = newest(baselines or eval_runs)
+    # Newer B0 runs exist (other models, entities given), so "newest" alone would
+    # silently swap the run the caption names. Prefer that run when present.
+    canonical = [r for r in baselines if r.get("run_id") == _FIG2_RUN]
+    target = newest(canonical or baselines or eval_runs)
     matchers = target["eval"].get("matchers", {})
 
     # Sized for one IEEE column (~252pt): at that width 11px text prints at ~8pt.
@@ -504,22 +512,80 @@ def _arrowhead(x: float, y: float, dx: float, dy: float, color: str) -> str:
     )
 
 
+# ---- Shared drawing helpers for figures 1 and 7 ---------------------------- #
+_INK = "#111827"  # primary text
+_INK_2 = "#374151"  # secondary text
+_INK_3 = "#6b7280"  # muted text, axes
+_GRID = "#e5e7eb"  # hairline gridlines
+_REJECT = "#be123c"  # the reject path in figure 1; never an arm colour
+# Arm identity never rests on colour alone: each arm also has a marker shape,
+# the same in figure 1 (arm cards) and figure 7 (dot plot), so both read in
+# greyscale. The amber/green pair sits in the 6-8 CVD band (dataviz validator),
+# which is legal only with this secondary encoding.
+_ARM_SHAPES: dict[str, str] = {"targeted": "circle", "random": "square", "placebo": "diamond"}
+
+
+def _text(
+    x: float,
+    y: float,
+    s: str,
+    size: float = 10,
+    anchor: str = "start",
+    weight: str = "normal",
+    fill: str = _INK_2,
+    family: str | None = None,
+    style: str | None = None,
+) -> str:
+    extra = f' font-family="{family}"' if family else ""
+    extra += f' font-style="{style}"' if style else ""
+    if weight != "normal":
+        extra += f' font-weight="{weight}"'
+    return (
+        f'  <text x="{x:.1f}" y="{y:.1f}" font-size="{size}" text-anchor="{anchor}" '
+        f'fill="{fill}"{extra}>{s}</text>\n'
+    )
+
+
+def _marker(shape: str, x: float, y: float, color: str, r: float = 4.0, ring: float = 1.5) -> str:
+    """A filled marker with a white surface ring, so it stays legible where it
+    crosses a whisker or a reference line."""
+    ring_attr = f'stroke="#ffffff" stroke-width="{ring}"' if ring else ""
+    if shape == "square":
+        s = r * 0.9
+        return (
+            f'  <rect x="{x - s:.1f}" y="{y - s:.1f}" width="{2 * s:.1f}" height="{2 * s:.1f}" '
+            f'fill="{color}" {ring_attr} />\n'
+        )
+    if shape == "diamond":
+        d = r * 1.3
+        return (
+            f'  <polygon points="{x:.1f},{y - d:.1f} {x + d:.1f},{y:.1f} {x:.1f},{y + d:.1f} '
+            f'{x - d:.1f},{y:.1f}" fill="{color}" {ring_attr} />\n'
+        )
+    return f'  <circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{color}" {ring_attr} />\n'
+
+
+def _line(x1: float, y1: float, x2: float, y2: float, color: str, width: float = 1.5, dash: str = "") -> str:
+    dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
+    return (
+        f'  <line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
+        f'stroke="{color}" stroke-width="{width}"{dash_attr} />\n'
+    )
+
+
 def render_fig1_architecture(out_path: Path) -> None:
-    """Figure 1: VeriKG system architecture — static diagram, no run data needed.
+    """Figure 1: the VeriKG pipeline -- static diagram, no run data needed.
 
-    Matches the method section: both judges (detector, verifier) can reject,
-    a rejection opens a retry chain in one of three arms, and a chain stops on
-    the first of six conditions.
+    Matches the Method section: the extractor proposes triples with spans; the
+    detector and then the schema verifier can each reject one, with a reason
+    code; a rejection opens a retry chain whose request differs by arm; the
+    retry answer goes back through both judges; a chain stops at the first of
+    six conditions. B0 is extraction alone.
     """
-    width, height = 720, 272
-    box_w, box_h = 90, 40
-
-    fill_main = "#eff6ff"
-    fill_retry = "#fef3c7"
-    stroke_main = "#2563eb"
-    stroke_retry = "#d97706"
-    arrow_color = "#6b7280"
-    text_color = "#111827"
+    width, height = 720, 262
+    box_fill, box_stroke = "#f3f4f6", "#4b5563"
+    flow = "#4b5563"
+    mono = "Courier New, monospace"
 
     svg = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
@@ -527,108 +593,325 @@ def render_fig1_architecture(out_path: Path) -> None:
         f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
     ]
 
-    # Pipeline boxes in a row
-    stages = ["Ingest", "Extract", "Detect", "Verify", "Graph"]
-    y_main = 20
-    mid_y = y_main + box_h / 2
+    # Main row: passage -> extractor -> detector -> verifier -> graph.
+    top, box_h = 40, 62
+    mid = top + box_h / 2
+    boxes = {
+        "passage": (6, 92, ["Passage"], ["PubMed abstract", "(BioRED)"]),
+        "extract": (126, 132, ["LLM extractor"], ["proposes triples,", "each with its", "evidence span"]),
+        "detect": (
+            292,
+            150,
+            ["Hallucination", "detector"],
+            ["NLI: span entails triple?", "pass if P(entail) ≥ t"],
+        ),
+        "verify": (476, 126, ["Schema verifier"], ["domain and range", "rules per relation"]),
+        "graph": (634, 80, ["Knowledge", "graph"], ["accepted", "triples"]),
+    }
     centre: dict[str, float] = {}
-    for i, stage in enumerate(stages):
-        x = 60 + i * 130
-        centre[stage] = x + box_w / 2
+    for key, (x, w, title, detail) in boxes.items():
+        centre[key] = x + w / 2
+        fill = "#ffffff" if key == "passage" else box_fill
         svg.append(
-            f'  <rect x="{x}" y="{y_main}" width="{box_w}" height="{box_h}" rx="6" '
-            f'fill="{fill_main}" stroke="{stroke_main}" stroke-width="1.5" />\n'
-            f'  <text x="{x + box_w / 2}" y="{mid_y + 5}" font-size="12" '
-            f'font-weight="600" text-anchor="middle" fill="{text_color}">{stage}</text>\n'
+            f'  <rect x="{x}" y="{top}" width="{w}" height="{box_h}" rx="6" '
+            f'fill="{fill}" stroke="{box_stroke}" stroke-width="1.2" />\n'
         )
-        if i < len(stages) - 1:
-            x1, x2 = x + box_w + 3, x + 130 - 3
-            svg.append(
-                f'  <line x1="{x1}" y1="{mid_y}" x2="{x2 - 6}" y2="{mid_y}"'
-                f' stroke="{arrow_color}" stroke-width="1.5" />\n'
-            )
-            svg.append(_arrowhead(x2, mid_y, 1, 0, arrow_color))
+        n_lines = len(title) + len(detail)
+        y = mid - (n_lines - 1) * 12.5 / 2 + 4
+        for line in title:
+            svg.append(_text(x + w / 2, y, line, 12, "middle", "bold", _INK))
+            y += 13
+        for line in detail:
+            svg.append(_text(x + w / 2, y, line, 10, "middle", fill=_INK_2))
+            y += 12
+
+    order = ["passage", "extract", "detect", "verify", "graph"]
+    arrow_labels = {"extract": "triples", "detect": "pass", "verify": "pass"}
+    for a, b in itertools.pairwise(order):
+        x1 = boxes[a][0] + boxes[a][1] + 2
+        x2 = boxes[b][0] - 2
+        svg.append(_line(x1, mid, x2 - 7, mid, flow))
+        svg.append(_arrowhead(x2, mid, 1, 0, flow))
+        if a in arrow_labels:
+            svg.append(_text((x1 + x2) / 2, mid - 5, arrow_labels[a], 9.5, "middle", fill=_INK_2))
+
+    # B0 bypass: extraction alone, every triple kept. Drawn as the one edge the
+    # baseline takes instead of the two judges.
+    by = 22
+    ex, gx = centre["extract"], centre["graph"]
     svg.append(
-        f'  <text x="{centre["Verify"] + 65}" y="{mid_y - 6}" font-size="9" '
-        f'text-anchor="middle" fill="#4b5563">pass</text>\n'
+        f'  <polyline points="{ex},{top - 2} {ex},{by} {gx},{by} {gx},{top - 9}" fill="none" '
+        f'stroke="{_INK_3}" stroke-width="1.2" stroke-dasharray="4,3" />\n'
+    )
+    svg.append(_arrowhead(gx, top - 2, 0, 1, _INK_3))
+    svg.append(
+        _text(
+            (ex + gx) / 2,
+            by - 6,
+            "B0 baseline: extraction only, every triple kept (no judges, no retry)",
+            10,
+            "middle",
+            fill=_INK_2,
+        )
     )
 
-    # Retry loop, centred under the two judges
-    retry_w, retry_h = 300, 76
-    retry_x = (centre["Detect"] + centre["Verify"]) / 2 - retry_w / 2
-    retry_y = 120
+    # Retry controller under the two judges.
+    rx, ry, rw, rh = 228, 154, 372, 102
     svg.append(
-        f'  <rect x="{retry_x}" y="{retry_y}" width="{retry_w}" height="{retry_h}" rx="8" '
-        f'fill="{fill_retry}" stroke="{stroke_retry}" stroke-width="1.5" stroke-dasharray="5,3" />\n'
-        f'  <text x="{retry_x + retry_w / 2}" y="{retry_y + 20}" font-size="12" '
-        f'font-weight="bold" text-anchor="middle" fill="{text_color}">'
-        f"Retry chain (up to k = 3 retries)</text>\n"
+        f'  <rect x="{rx}" y="{ry}" width="{rw}" height="{rh}" rx="8" '
+        f'fill="#ffffff" stroke="{box_stroke}" stroke-width="1.2" />\n'
     )
-    arms_data = [("Targeted", "#2563eb"), ("Random", "#059669"), ("Placebo", "#d97706")]
-    arm_w, arm_gap = 88, 8
-    arm_y = retry_y + 34
-    for i, (arm_name, arm_color) in enumerate(arms_data):
-        arm_x = retry_x + 10 + i * (arm_w + arm_gap)
+    svg.append(_text(rx + 10, ry + 16, "Retry controller", 12, "start", "bold", _INK))
+    svg.append(
+        _text(rx + 114, ry + 16, "one chain per rejected triple, up to k = 3 attempts", 10, fill=_INK_2)
+    )
+    arms = [
+        ("targeted", "Targeted", ["names the reason", "and gives a fix hint"]),
+        ("random", "Random", ["no reason; asks again", "at temperature 0.7"]),
+        ("placebo", "Placebo", ['only "This triple', 'was rejected."']),
+    ]
+    card_w, card_gap, card_h = 112, 8, 60
+    card_y = ry + 28
+    for i, (arm, name, lines) in enumerate(arms):
+        cx = rx + 10 + i * (card_w + card_gap)
+        color = _ARM_COLORS[arm]
         svg.append(
-            f'  <rect x="{arm_x}" y="{arm_y}" width="{arm_w}" height="28" rx="4" '
-            f'fill="#ffffff" stroke="{arm_color}" stroke-width="1.2" />\n'
-            f'  <text x="{arm_x + arm_w / 2}" y="{arm_y + 18}" font-size="11" '
-            f'text-anchor="middle" fill="{arm_color}">{arm_name}</text>\n'
+            f'  <rect x="{cx}" y="{card_y}" width="{card_w}" height="{card_h}" rx="4" '
+            f'fill="#ffffff" stroke="{color}" stroke-width="1.5" />\n'
         )
-
-    # Either judge can reject: Detect -> retry, Verify -> retry
-    for judge in ("Detect", "Verify"):
-        cx = centre[judge]
-        svg.append(
-            f'  <line x1="{cx}" y1="{y_main + box_h + 3}" x2="{cx}" y2="{retry_y - 9}"'
-            f' stroke="{stroke_retry}" stroke-width="1.5" />\n'
-        )
-        svg.append(_arrowhead(cx, retry_y - 3, 0, 1, stroke_retry))
-    svg.append(
-        f'  <text x="{retry_x + retry_w / 2}" y="{(y_main + box_h + retry_y) / 2 + 4}" '
-        f'font-size="10" text-anchor="middle" fill="#92400e">rejected + reason</text>\n'
-    )
-
-    # Retry -> Extract (re-extract), entering Extract from below
-    ex = centre["Extract"]
-    sy = retry_y + retry_h / 2
-    svg.append(
-        f'  <path d="M {retry_x},{sy} C {ex},{sy} {ex},{retry_y - 10} {ex},{y_main + box_h + 11}" '
-        f'fill="none" stroke="{stroke_retry}" stroke-width="1.5" stroke-dasharray="5,3" />\n'
-    )
-    svg.append(_arrowhead(ex, y_main + box_h + 3, 0, -1, stroke_retry))
-    svg.append(
-        f'  <text x="{ex - 8}" y="{retry_y + 4}" font-size="10" text-anchor="end" '
-        f'fill="#92400e">re-extract</text>\n'
-    )
-
-    # Six stop conditions below the retry box
-    terms = ["Accepted", "Withdrawn", "Budget\nexhausted", "No change", "Oscillation", "Duplicate\nrequest"]
-    term_w, term_gap, term_h = 88, 6, 30
-    row_w = len(terms) * term_w + (len(terms) - 1) * term_gap
-    row_x = width / 2 - row_w / 2
-    term_y = retry_y + retry_h + 32
-    svg.append(
-        f'  <text x="{width / 2}" y="{term_y - 9}" font-size="10" '
-        f'text-anchor="middle" fill="#4b5563">a chain stops at the first of:</text>\n'
-    )
-    for i, term in enumerate(terms):
-        tx = row_x + i * (term_w + term_gap)
-        lines = term.split("\n")
-        svg.append(
-            f'  <rect x="{tx}" y="{term_y}" width="{term_w}" height="{term_h}" rx="4" '
-            f'fill="#f3f4f6" stroke="#9ca3af" stroke-width="1" />\n'
-        )
-        first_y = term_y + term_h / 2 + 4 - (len(lines) - 1) * 6
+        svg.append(_marker(_ARM_SHAPES[arm], cx + 12, card_y + 13, color, r=4, ring=0))
+        svg.append(_text(cx + 22, card_y + 17, name, 11, "start", "bold", _INK))
         for j, line in enumerate(lines):
-            svg.append(
-                f'  <text x="{tx + term_w / 2}" y="{first_y + j * 12}" font-size="10" '
-                f'text-anchor="middle" fill="#4b5563">{line}</text>\n'
-            )
+            svg.append(_text(cx + 8, card_y + 33 + j * 12, line, 10, fill=_INK_2))
+
+    # Reject arrows: either judge sends the triple and its reason code down.
+    rejects = {
+        "detect": ["NO_SPAN_SUPPORT"],
+        "verify": ["RANGE_VIOLATION,", "RELATION_UNKNOWN, ..."],
+    }
+    for judge, codes in rejects.items():
+        jx = centre[judge]
+        svg.append(_line(jx, top + box_h + 2, jx, ry - 9, _REJECT))
+        svg.append(_arrowhead(jx, ry - 2, 0, 1, _REJECT))
+        svg.append(_text(jx + 6, top + box_h + 16, "reject + reason", 10, "start", "bold", _REJECT))
+        for j, code in enumerate(codes):
+            svg.append(_text(jx + 6, top + box_h + 29 + j * 11, code, 9.5, fill=_INK_2, family=mono))
+
+    # Retry request goes back to the extractor; its answer re-enters the
+    # detector and verifier on the main row.
+    back_y = ry + rh / 2 + 6
+    svg.append(
+        f'  <polyline points="{rx - 2},{back_y} {ex},{back_y} {ex},{top + box_h + 9}" fill="none" '
+        f'stroke="{flow}" stroke-width="1.5" stroke-dasharray="5,3" />\n'
+    )
+    svg.append(_arrowhead(ex, top + box_h + 2, 0, -1, flow))
+    svg.append(_text(ex - 6, ry - 8, "retry request", 10, "end", "bold", _INK))
+    svg.append(_text(ex - 6, ry + 4, "the answer goes back", 10, "end", fill=_INK_2))
+    svg.append(_text(ex - 6, ry + 16, "through both judges", 10, "end", fill=_INK_2))
+
+    # Stop conditions, beside the controller.
+    sx, sw = 618, 96
+    svg.append(_line(rx + rw + 2, back_y, sx - 9, back_y, flow))
+    svg.append(_arrowhead(sx - 2, back_y, 1, 0, flow))
+    svg.append(
+        f'  <rect x="{sx}" y="{ry}" width="{sw}" height="{rh}" rx="6" '
+        f'fill="{box_fill}" stroke="{box_stroke}" stroke-width="1.2" />\n'
+    )
+    svg.append(_text(sx + sw / 2, ry + 15, "chain stops at", 10, "middle", "bold", _INK))
+    svg.append(_text(sx + sw / 2, ry + 27, "the first of:", 10, "middle", "bold", _INK))
+    stops = ["accepted", "withdrawn", "budget used up", "no change", "oscillation", "repeated request"]
+    for j, stop in enumerate(stops):
+        svg.append(_text(sx + 9, ry + 42 + j * 10.5, stop, 9.5, fill=_INK_2))
 
     svg.append("</svg>\n")
     out_path.write_text("".join(svg), encoding="utf-8")
     print(f"Generated {out_path}")
+
+
+# ---- Figure 7: Claude runs, pair F1 at two detector thresholds ------------- #
+# Section "Two Claude Models" (sec:claude). Each model: a B0 run, then the three
+# arms at the held-out-train threshold and again at 0.5. Run ids are pinned so a
+# newer run cannot silently replace one; the figure checks each run's model,
+# arm, split and threshold against this table before plotting it.
+_CLAUDE_RUNS: dict[str, dict[str, Any]] = {
+    "claude-haiku-5-5": {
+        "label": "Claude Haiku 5.5",
+        "b0": "run_2026_11_13_7f0324",
+        "arms": {
+            0.9476: ("run_2026_11_13_c9fe7d", "run_2026_11_13_a8391b", "run_2026_11_13_ad2bcd"),
+            0.5: ("run_2026_11_13_09e985", "run_2026_11_13_7ded40", "run_2026_11_13_d63d76"),
+        },
+    },
+    "claude-sonnet-5-5": {
+        "label": "Claude Sonnet 5.5",
+        "b0": "run_2026_11_13_99a0b0",
+        "arms": {
+            0.9476: ("run_2026_11_13_3dd261", "run_2026_11_13_46f922", "run_2026_11_13_3317f2"),
+            0.5: ("run_2026_11_13_d1ba8d", "run_2026_11_13_b8027d", "run_2026_11_13_68cebd"),
+        },
+    },
+}
+_ARM_ORDER = ("targeted", "random", "placebo")
+
+
+def _load_claude_run(run_id: str) -> dict[str, Any] | None:
+    run_dir = RUNS_DIR / run_id
+    try:
+        with open(run_dir / "results.json", encoding="utf-8") as f:
+            results = json.load(f)
+        with open(run_dir / "eval_pair_match.json", encoding="utf-8") as f:
+            ev = json.load(f)
+        with open(run_dir / "config.json", encoding="utf-8") as f:
+            cfg = json.load(f)["config"]
+    except FileNotFoundError:
+        return None
+    f1 = ev["matchers"]["exact"]["f1"]
+    return {
+        "model": cfg["llm"]["model_id"],
+        "split": cfg["run"]["split"],
+        "threshold": cfg["detect"]["threshold"],
+        "arm": results.get("arm"),
+        "f1": (f1["value"] * 100, f1["ci_low"] * 100, f1["ci_high"] * 100),
+        "recovered": results.get("n_recovered"),
+        "failed": results.get("n_failed_attempt0"),
+    }
+
+
+def load_claude_runs() -> dict[str, dict[str, Any]]:
+    """Per model: B0 F1 and, per threshold, each arm's F1 and recoveries.
+    A model is left out (with a message) if any of its runs is missing or does
+    not match the pinned model, split, arm or threshold."""
+    data: dict[str, dict[str, Any]] = {}
+    for model, spec in _CLAUDE_RUNS.items():
+        b0 = _load_claude_run(spec["b0"])
+        problems: list[str] = []
+        if b0 is None or b0["model"] != model or b0["split"] != "dev":
+            problems.append(spec["b0"])
+        arms: dict[float, dict[str, dict[str, Any]]] = {}
+        for t, run_ids in spec["arms"].items():
+            arms[t] = {}
+            for arm, run_id in zip(_ARM_ORDER, run_ids, strict=True):
+                run = _load_claude_run(run_id)
+                ok = (
+                    run is not None
+                    and run["model"] == model
+                    and run["split"] == "dev"
+                    and run["arm"] == arm
+                    and abs(run["threshold"] - t) < 5e-5
+                )
+                if not ok:
+                    problems.append(run_id)
+                    continue
+                arms[t][arm] = run
+        if problems:
+            print(f"Figure 7: skipping {model}; missing or mismatched runs: {', '.join(problems)}")
+            continue
+        data[model] = {"label": spec["label"], "b0": b0, "arms": arms}
+    return data
+
+
+def render_fig7_claude_f1(claude: dict[str, dict[str, Any]], out_path: Path) -> None:
+    """Figure 7: pair F1 with 95% CI per arm at two detector thresholds, one
+    panel per Claude model, against B0 (line, with its CI as a band).
+
+    Dot-and-whisker, not bars: F1 is a position on a shared scale and the
+    intervals are the point. Both panels share one x-scale so the models
+    compare. A meter per row shows recoveries out of first-try failures, the
+    count on which the arms differ while their F1 does not.
+    """
+    if len(claude) < len(_CLAUDE_RUNS):
+        return
+
+    # Sized for one IEEE column: 360 px prints at ~252 pt, so 10 px is ~7 pt.
+    width = 360
+    x0, x1 = 70, 236  # plot area
+    lo, hi = 5.0, 30.0  # shared F1 scale (%); dots are positions, so no zero baseline
+    meter_x, meter_w = 246, 64
+    count_x = width - 4
+    row = 13.0
+
+    def xp(v: float) -> float:
+        return x0 + (v - lo) / (hi - lo) * (x1 - x0)
+
+    thresholds = (0.9476, 0.5)
+    panel_title_h = 18
+    group_h = 12 + 3 * row  # header row + three arms
+    plot_h = 4 + group_h + 6 + group_h + 2
+    panel_gap = 12
+    top = 4
+    height = int(top + 2 * (panel_title_h + plot_h) + panel_gap + 34)
+
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="system-ui, -apple-system, sans-serif">\n'
+        f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
+    ]
+
+    y = top
+    for model in _CLAUDE_RUNS:
+        spec = claude[model]
+        b0_f1, b0_lo, b0_hi = spec["b0"]["f1"]
+        title_y = y + 12
+        py0 = y + panel_title_h
+        py1 = py0 + plot_h
+
+        # B0 interval as a band, then gridlines, then the B0 line.
+        svg.append(
+            f'  <rect x="{xp(b0_lo):.1f}" y="{py0:.1f}" width="{xp(b0_hi) - xp(b0_lo):.1f}" '
+            f'height="{plot_h:.1f}" fill="#f1f2f4" />\n'
+        )
+        for v in range(int(lo), int(hi) + 1, 5):
+            svg.append(_line(xp(v), py0, xp(v), py1, _GRID, 1))
+        svg.append(_line(xp(b0_f1), py0 - 2, xp(b0_f1), py1, _INK_2, 1.5))
+
+        svg.append(_text(4, title_y, spec["label"], 11, "start", "bold", _INK))
+        svg.append(_text(xp(b0_f1), title_y, f"B0 {b0_f1:.1f}", 10, "middle", "bold", _INK_2))
+        svg.append(_text((meter_x + count_x) / 2, title_y, "recovered / failed", 10, "middle", fill=_INK_3))
+
+        gy = py0 + 4
+        for t in thresholds:
+            label = "0.9476" if t != 0.5 else "0.5"
+            svg.append(_text(4, gy + 9, f"detector t = {label}", 9.5, "start", fill=_INK_3, style="italic"))
+            for i, arm in enumerate(_ARM_ORDER):
+                run = spec["arms"][t][arm]
+                f1, f_lo, f_hi = run["f1"]
+                ry = gy + 12 + i * row + row / 2
+                color = _ARM_COLORS[arm]
+                svg.append(_text(x0 - 6, ry + 3.5, _ARM_LABELS[arm], 10, "end", fill=_INK_2))
+                svg.append(_line(xp(f_lo), ry, xp(f_hi), ry, color, 1.5))
+                svg.append(_line(xp(f_lo), ry - 3, xp(f_lo), ry + 3, color, 1.5))
+                svg.append(_line(xp(f_hi), ry - 3, xp(f_hi), ry + 3, color, 1.5))
+                svg.append(_marker(_ARM_SHAPES[arm], xp(f1), ry, color))
+                # Recovered / first-try failures: a meter on its own 0-100% track.
+                share = run["recovered"] / run["failed"] if run["failed"] else 0.0
+                svg.append(
+                    f'  <rect x="{meter_x}" y="{ry - 3:.1f}" width="{meter_w}" height="6" '
+                    f'rx="3" fill="{_GRID}" />\n'
+                )
+                if share > 0:
+                    fill_w = max(2.0, share * meter_w)
+                    svg.append(
+                        f'  <rect x="{meter_x}" y="{ry - 3:.1f}" width="{fill_w:.1f}" '
+                        f'height="6" rx="{min(3.0, fill_w / 2):.1f}" fill="{color}" />\n'
+                    )
+                svg.append(
+                    _text(count_x, ry + 3.5, f"{run['recovered']}/{run['failed']}", 10, "end", fill=_INK_2)
+                )
+            gy += group_h + 6
+        y = py1 + panel_gap
+
+    # Shared x-axis under the lower panel.
+    ay = y - panel_gap
+    for v in range(int(lo), int(hi) + 1, 5):
+        svg.append(_text(xp(v), ay + 12, str(v), 10, "middle", fill=_INK_3))
+    svg.append(_text((x0 + x1) / 2, ay + 26, "pair F1, exact matcher (%)", 10, "middle", fill=_INK_2))
+
+    svg.append("</svg>\n")
+    out_path.write_text("".join(svg), encoding="utf-8")
+    run_ids = [spec["b0"] for spec in _CLAUDE_RUNS.values()] + [
+        r for spec in _CLAUDE_RUNS.values() for ids in spec["arms"].values() for r in ids
+    ]
+    print(f"Generated {out_path} from {', '.join(run_ids)}")
 
 
 def main() -> None:
@@ -648,6 +931,9 @@ def main() -> None:
 
     # Architecture diagram (static, no run data)
     render_fig1_architecture(FIGURES_DIR / "fig1_architecture.svg")
+
+    # Claude runs with the fine-tuned detector in the loop (pinned run ids)
+    render_fig7_claude_f1(load_claude_runs(), FIGURES_DIR / "fig7_claude_f1.svg")
 
     export_pdfs(sorted(FIGURES_DIR.glob("*.svg")))
 
