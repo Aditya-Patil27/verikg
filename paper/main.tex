@@ -84,7 +84,7 @@ repairs.
 The zero-shot NLI detector ranks first-try triples no better than
 chance against BioRED gold (AUROC 0.48, 95\% CI [0.40, 0.55]); a
 fine-tuned PubMedBERT detector reaches 0.63 in offline rescoring.
-One run on the frozen test split (30~failures) replicates the main
+The gpt-oss run on the frozen test split (30~failures) replicates the main
 result: targeted retry and resampling each repair 14, targeted at
 about half the tokens per repair (3.7K vs.\ 7.4K), both beat placebo
 (4), and graph quality does not differ.
@@ -94,6 +94,12 @@ On dev with two Claude models and the fine-tuned detector in the loop,
 the recovery order holds (targeted 31 and 26, random 19 and~9,
 placebo 8 and~5), but the detector rejects many correct triples and
 every retry arm scores below the no-retry baseline.
+A second test run with both Claude models replicates both findings
+(targeted 20 and 24, random 8 and 16, placebo 3 and~8).
+On the smaller gpt-oss-20b (dev, 160~failures) the stated reason
+clearly helps: targeted retry repairs 106, random resampling 69
+($p{<}0.001$) at a quarter of the tokens per repair, and placebo~10;
+graph F1 still does not rise.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -186,7 +192,7 @@ We make four contributions:
         repair (2.0K vs.\ 5.5K); at a stricter detector threshold
         resampling repairs more (42 vs.\ 29 of~88) at a higher token
         cost per repair.
-        One run on the frozen test split replicates the recovery tie,
+        The gpt-oss run on the frozen test split replicates the recovery tie,
         the token gap and the placebo gap (Section~\ref{sec:test}).
   \item Evidence that acceptance by this verifier is not correctness.
         On dev, few repairs match a BioRED relation, and many keep a
@@ -359,10 +365,14 @@ Figure~\ref{fig:arch} shows the pipeline.
   Each extracted triple goes to the hallucination detector
   (Section~\ref{sec:detector}) and then the schema verifier
   (Section~\ref{sec:verifier}).
-  A rejection by either opens a retry chain in one of three arms, which
-  re-queries the extractor up to $k{=}3$ times
+  The detector is the zero-shot DeBERTa model in the main runs and the
+  fine-tuned PubMedBERT model in Section~\ref{sec:claude}.
+  A rejection by either judge, with its reason code, opens a retry chain
+  in one of three arms, which re-queries the extractor up to $k{=}3$ times
   (Section~\ref{sec:retry}).
-  A chain stops at the first of six conditions.}
+  Each new answer goes back through both judges.
+  A chain stops at the first of six conditions.
+  The B0 baseline (dashed, top) keeps every extracted triple.}
   \label{fig:arch}
 \end{figure*}
 
@@ -572,7 +582,11 @@ Section~\ref{sec:results} plus the paired comparisons of
 Section~\ref{sec:repair}, the per-reason split, the
 type-required rescoring and the gold match of recoveries.
 The test split may be touched at most twice.
-We ran it once, with these settings (Section~\ref{sec:test}).
+We ran it first with these settings (Section~\ref{sec:test}).
+The second touch repeated the Claude dev runs of
+Section~\ref{sec:claude}, with their settings fixed on dev before the
+touch (Section~\ref{sec:claude-test}).
+Both touches are now used.
 The held-out router check of Section~\ref{sec:policy} was added after
 the freeze and was not pre-specified.
 
@@ -679,7 +693,9 @@ to 19.3\%.
 
 All runs except those of Section~\ref{sec:claude} use a free-tier LLM
 (Groq \texttt{gpt-oss-120b}), so their monetary cost is zero.
-The Claude runs used donated API credits (about \$11 for those runs).
+The Claude runs used donated API credits (about \$11 for the dev
+runs).
+The eight Claude test runs used 4.15M input and 0.95M output tokens.
 We report cost in two units: retry calls, and the input plus output
 tokens of those calls.
 Tokens are more reproducible than money: a reader in 2028 can check
@@ -707,7 +723,8 @@ All runs before Section~\ref{sec:claude} used
 \texttt{openai/gpt-oss-120b} on Groq's free tier; the dev runs were
 made between 17 and 23~September~2026 and the test runs on
 22~October~2026.
-The Claude runs were made on 13~November~2026; Claude takes no
+The Claude runs were made on 13~November~2026 (dev) and
+15~November~2026 (test); Claude takes no
 temperature or seed, so for them the cache is the only way to replay a
 run.
 The A4-random run at detector threshold~0
@@ -1165,7 +1182,8 @@ Third, the detector, not the verifier, now causes almost every failure:
 failures and 145 of Sonnet's 148.
 The prompts, constraints and budget ($k{=}3$) are unchanged.
 No call was refused and no answer was malformed.
-The test split was not touched.
+These are dev runs; Section~\ref{sec:claude-test} repeats them on the
+test split.
 
 \begin{table}[t]
   \centering
@@ -1249,7 +1267,8 @@ The failure pool halves (Sonnet 77, Haiku 94).
 The recovery order holds again: targeted 46, random 13, placebo 6 on
 Sonnet, and 40, 27 and 7 on Haiku (McNemar targeted vs.\ random
 $p=1.0\times10^{-8}$ and $p=0.041$).
-F1 rises 4 to 6 points in every arm, but no arm reaches B0.
+F1 rises 4 to 6 points in every arm, but no arm reaches B0
+(Figure~\ref{fig:claude-f1}).
 On Sonnet, pair F1 is 18.8 [15.1, 23.3] (targeted), 19.0 (random) and
 18.3 (placebo), against 22.4.
 On Haiku it is 14.4, 14.8 and 13.7, against 16.3.
@@ -1264,6 +1283,27 @@ on Sonnet).
 The retry loop adds 0.1 to 1.2 F1 points over the first try alone
 (18.0 on Sonnet, 13.6 on Haiku).
 The threshold was chosen on dev, so these are dev numbers only.
+
+% Sources: the runs of Table~\ref{tab:claude}, plus the threshold-0.5 runs
+% run_2026_11_13_{09e985,7ded40,d63d76} (Haiku 5.5) and
+% run_2026_11_13_{d1ba8d,b8027d,68cebd} (Sonnet 5.5):
+% eval_pair_match.json (exact matcher) and results.json.
+\begin{figure}[t]
+  \centering
+  \IfFileExists{figures/fig7_claude_f1.pdf}{%
+    \includegraphics[width=\columnwidth]{figures/fig7_claude_f1.pdf}%
+  }{\fbox{fig7\_claude\_f1.pdf missing: run \texttt{make figures}}}
+  \caption{Pair F1 of each retry arm with Claude models, on dev
+  (100~passages, exact matcher).
+  Each dot is F1 and its bar is the 95\% bootstrap interval.
+  The vertical line is B0 and the grey band is its interval.
+  The bars on the right count the recovered triples out of the
+  first-try failures.
+  Lowering the detector threshold from 0.9476 to 0.5 raises F1 in every
+  arm, but no arm reaches B0.
+  The arms are close on F1, even though targeted retry recovers the most.}
+  \label{fig:claude-f1}
+\end{figure}
 
 \textbf{Entities given.}
 We also tried a different extraction setting (ADR-027): the prompt is
@@ -1285,6 +1325,159 @@ configuration.
 The gap to end-to-end extraction (16.3 and 22.4 F1) suggests that
 finding and naming the entities is where most recall is lost, which
 agrees with Section~\ref{sec:recall-decomp}.
+
+\subsection{Claude on the Test Split}
+\label{sec:claude-test}
+% Sources: run_2026_11_15_{31e938,59f4a3,b99714,c2ac79} (Sonnet 5.5) and
+% run_2026_11_15_{483b13,4ff68b,0696a5,789031} (Haiku 5.5): results.json,
+% eval_pair_match.json; runs/paired_sonnet_test.json and
+% runs/paired_haiku_test.json (scripts/score_paired.py). EXPERIMENTS.md,
+% milestone row "Frozen test split, touch 2 of 2".
+
+We spent the second and last test touch on the Claude runs of
+Table~\ref{tab:claude}.
+The configurations are the dev ones, with the detector at the threshold
+chosen on held-out train passages ($t{=}0.9476$), not the 0.5 found on
+dev.
+A script compared every composed configuration with its dev twin and
+allowed only the split to differ.
+Each model is again its own set.
+Within a model, the first try is identical in all three arms.
+No call was refused.
+Sonnet rejected 152 of its 279 first-try triples.
+Haiku rejected 179 of 314, and two of its passages had a malformed first
+answer, so its arms start from 181 failures (Table~\ref{tab:claude-test}).
+
+\begin{table}[t]
+  \centering
+  \caption{B0 and the three retry arms on the test split with two
+  Claude models ($t{=}0.9476$, $k{=}3$, 100~passages).
+  Failures: Sonnet 152, Haiku 181.
+  Columns as in Table~\ref{tab:claude}.
+  Source: \texttt{results.json} and \texttt{eval\_pair\_match.json} of
+  the eight runs listed in Section~\ref{sec:claude-test}, and
+  \texttt{runs/paired\_\{sonnet,haiku\}\_test.json}.}
+  \label{tab:claude-test}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}llrrrrc@{}}
+    \toprule
+    Model & Arm & Recovered & Tok/recov. & P & R & F1 [95\% CI] \\
+    \midrule
+    Sonnet & B0       & ---    & ---     & 60.6 & 17.1 & 26.6 [20.1, 33.3] \\
+           & Targeted & 20/152 & 40,314  & 59.9 & 10.2 & 17.4 [10.0, 26.5] \\
+           & Random   &  8/152 & 76,904  & 65.2 & 10.1 & 17.5 [10.0, 26.7] \\
+           & Placebo  &  3/152 & 233,450 & 65.4 & 10.1 & 17.4 [9.8, 26.7] \\
+    \midrule
+    Haiku  & B0       & ---    & ---     & 43.9 & 14.4 & 21.7 [15.8, 28.2] \\
+           & Targeted & 24/181 & 42,324  & 52.8 & 10.1 & 17.0 [10.3, 25.3] \\
+           & Random   & 16/181 & 63,050  & 53.0 &  9.8 & 16.5 [9.9, 25.2] \\
+           & Placebo  &  8/181 & 142,770 & 54.5 &  9.6 & 16.4 [9.6, 25.1] \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{What replicates.}
+The recovery order holds on both models: targeted retry, then random
+resampling, then placebo.
+Targeted retry beats placebo on both (exact McNemar $p{=}0.0002$ on
+Sonnet, $p{=}0.005$ on Haiku).
+Against random resampling the result is the same as on dev.
+On Sonnet targeted retry wins (20 vs.\ 8, $p{=}0.036$; dev $p{=}0.0005$).
+On Haiku the gap is not significant (24 vs.\ 16, $p{=}0.24$; dev
+$p{=}0.088$).
+Targeted retry again spends the fewest tokens per recovery.
+It again makes more retry calls than random resampling: +190 on Sonnet
+(95\% CI [+150, +233]) and +124 on Haiku ([+86, +164]).
+In tokens it costs more on Sonnet (+191{,}054 [+120{,}786, +260{,}377]);
+on Haiku the difference is not significant (+6{,}983 [$-$88{,}530,
++102{,}158]).
+
+\textbf{The graph is still worse than B0.}
+Every retry arm scores 5 to 9 F1 points below B0.
+Recall falls from 17.1\% to about 10\% on Sonnet, and from 14.4\% to
+about 10\% on Haiku.
+The intervals are wide (about 16~points), so they overlap B0's.
+The cause is the same as on dev: 86 of Sonnet's 152 rejected triples
+and 65 of Haiku's 179 match a BioRED relation.
+So on held-out data too, the fine-tuned detector at this threshold
+rejects many correct triples, and retry wins back few of them.
+
+\subsection{A Smaller Extractor: gpt-oss-20b}
+\label{sec:small}
+% Sources: run_2026_11_15_{b7088c,deab52,a628f7,ddff7e} (gpt-oss-20b) and
+% their gpt-oss-120b twins run_2026_09_21_{dc7bbb,46af21},
+% run_2026_09_23_{8ef2d8,3ba913}: results.json, eval_pair_match.json;
+% runs/paired_oss20b_dev.json (scripts/score_paired.py). ADR-028.
+% EXPERIMENTS.md, milestone row "gpt-oss-20b dev arms, ADR-028".
+
+All results so far come from large models.
+A small model makes more first-try mistakes, so it is where a repair
+loop should matter most.
+We repeated B0 and the three retry arms on dev with gpt-oss-20b, the
+smaller model of the same family (about 3.6B active parameters per
+token, against 5.1B for gpt-oss-120b), on the same provider.
+A script compared every composed configuration with its gpt-oss-120b
+twin and allowed only the model and the request pacing to differ, so
+the detector is the zero-shot one at $t{=}0$, as in
+Table~\ref{tab:router}.
+The two models are separate sets: we report them side by side and do
+not pool them.
+
+\begin{table}[t]
+  \centering
+  \caption{B0 and the three retry arms on dev with gpt-oss-20b and its
+  gpt-oss-120b twins (zero-shot detector, $t{=}0$, $k{=}3$,
+  100~passages).
+  Failures: 20b 160, 120b 27.
+  Gold: recoveries whose accepted triple matches a BioRED relation
+  (exact).
+  Source: \texttt{results.json} and \texttt{eval\_pair\_match.json} of
+  the runs listed in Section~\ref{sec:small}, and
+  \texttt{runs/paired\_oss20b\_dev.json}.}
+  \label{tab:small}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}llrrrc@{}}
+    \toprule
+    Model & Arm & Recovered & Tok/recov. & Gold & F1 [95\% CI] \\
+    \midrule
+    20b  & B0       & ---     & ---    & --- & 15.9 [11.2, 20.8] \\
+         & Targeted & 106/160 & 2,556  & 23  & 16.2 [11.8, 20.6] \\
+         & Random   &  69/160 & 10,422 & 19  & 15.9 [11.5, 20.8] \\
+         & Placebo  &  10/160 & 38,116 & 2   & 14.3 [9.8, 19.5] \\
+    \midrule
+    120b & B0       & ---     & ---    & --- & 16.4 [12.2, 20.9] \\
+         & Targeted & 20/27   & 1,992  & 3   & 16.4 [12.2, 20.8] \\
+         & Random   & 20/27   & 5,503  & 3   & 16.4 [12.2, 20.8] \\
+         & Placebo  &  5/27   & 15,242 & 1   & 16.3 [12.1, 20.6] \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{On the small model, the reason clearly helps.}
+gpt-oss-20b fails six times as many first-try triples (160 against~27).
+On these failures targeted retry recovers 106, random resampling 69
+and placebo~10 (Table~\ref{tab:small}).
+Targeted retry beats random resampling (exact McNemar $p{=}7\times
+10^{-5}$; 61 failures only targeted fixes, 24 only random fixes) and
+placebo ($p{<}10^{-20}$).
+On gpt-oss-120b the same comparison was a tie (20 vs.\ 20, $p{=}1$).
+It is also cheaper here: 112 fewer retry calls than random resampling
+(95\% CI [$-$152, $-$71]) and 448{,}136 fewer tokens ([$-$592{,}551,
+$-$302{,}692]), about a quarter of the tokens per recovery.
+Most failures are \texttt{RELATION\_UNKNOWN} (115 of~160), and targeted
+retry recovers 80 of them.
+
+\textbf{The graph still does not improve.}
+F1 is 16.2 for targeted retry against 15.9 for B0, inside each other's
+intervals.
+Only 23 of the 106 targeted recoveries match a BioRED relation.
+The small model's first-try errors are mostly an unknown predicate;
+retry turns them into valid triples, and the verifier accepts them,
+but few of them are the relation the annotators marked.
+Placebo lowers F1 (14.3), because it recovers few failures and the
+rest are dropped.
 
 % =========================================================================
 \section{Analysis}
@@ -1664,21 +1857,25 @@ of the current evaluation.
 
   \item \textbf{One main model.}
     The main results use one LLM (\texttt{gpt-oss-120b} on Groq).
-    Two Claude models repeat the recovery order on dev
-    (Section~\ref{sec:claude}), but with a different detector setting
-    and without temperature control, and not on test.
+    Two Claude models repeat the recovery order on dev and on test
+    (Sections~\ref{sec:claude} and~\ref{sec:claude-test}), but with a
+    different detector setting and without temperature control.
 
   \item \textbf{Biomedical only.}
     The original plan included a general-domain study (Wikidata).
     It was cut for time.
     Results may not transfer outside biomedicine.
 
-  \item \textbf{One test run, few failures.}
-    The test split was run once (Section~\ref{sec:test}), and it has
-    only 30~failures.
+  \item \textbf{Two test runs, few failures.}
+    The gpt-oss test run (Section~\ref{sec:test}) has only 30~failures.
     Differences of a few recoveries are within noise there, and two dev
     findings (the gold-match gap and the type-required counts) flip on
     test.
+    The Claude test run (Section~\ref{sec:claude-test}) has more
+    failures (152 and 181), but its F1 intervals are about 16~points
+    wide.
+    Both allowed touches are used, so no later configuration can be
+    tested on this split.
     Every other number is a dev number.
 
   \item \textbf{Zero-shot detector in the loop.}
@@ -1738,12 +1935,15 @@ repair instruction.
 On 100~BioRED dev abstracts, reason-coded retry recovers 20 of
 27~real failures in 32~model calls, matching the recovery count of
 blind resampling (45~calls) in 29\% fewer calls ($n{=}27$).
-One run on the frozen test split replicates this: 14 of~30 each, at
+The gpt-oss run on the frozen test split replicates this: 14 of~30 each, at
 about half the tokens per recovery, against 4 for placebo
 (Section~\ref{sec:test}).
 A placebo arm that says only ``rejected'' recovers just~5, showing that
 the stated reason and its repair hint, not the extra budget, do the
 work.
+On the smaller gpt-oss-20b, which fails six times as many first tries,
+the tie with resampling breaks: targeted retry recovers 106 of~160
+against 69, with fewer calls and tokens (Section~\ref{sec:small}).
 A threshold sweep confirms that zero-shot NLI detection cannot
 discriminate grounded from ungrounded biomedical triples at any
 operating point.
@@ -1780,7 +1980,8 @@ The immediate next step is a better detector.
 Inside the loop on Claude, the fine-tuned detector enlarged the
 failure pool and separated targeted from random retry, but it
 rejected too many correct triples and lowered F1, even at a threshold
-of 0.5 (Section~\ref{sec:claude}).
+of 0.5 (Section~\ref{sec:claude}), and the test split confirms this at
+the train-chosen threshold (Section~\ref{sec:claude-test}).
 Second, per-reason retry policies: the data suggest that resampling
 may be better for \texttt{RANGE\_VIOLATION}, while targeted retry
 dominates for \texttt{RELATION\_UNKNOWN} ($n{=}27$).
@@ -1796,8 +1997,8 @@ passes; this would also reject the 32.7\% of first-try accepted
 triples that lack one (Section~\ref{sec:gaming}).
 And the extractor should state more triples, since retry cannot reach
 86.0\% of gold relations (Section~\ref{sec:recall-decomp}).
-Finally, one of the two allowed test touches remains; it should be
-spent only on a configuration frozen on dev.
+Finally, both allowed test touches are used, so the next configuration
+needs a new held-out split.
 
 % =========================================================================
 

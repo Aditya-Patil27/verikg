@@ -1,0 +1,118 @@
+{
+  "run_id": "run_2026_11_15_789031",
+  "config_hash": "cfg:84676aa31bfe",
+  "cost": {
+    "input_tokens": 798870,
+    "output_tokens": 316288,
+    "n_calls": 465,
+    "n_cache_hits": 111,
+    "shadow_usd": null,
+    "price": null,
+    "budget_usd": 5.0
+  },
+  "system": "retry:placebo",
+  "arm": "placebo",
+  "k": 3,
+  "retry_config": {
+    "reason_budget": {},
+    "resample_temperature": 0.7,
+    "seed_base": 20260901,
+    "no_change": "exact",
+    "oscillation_state": "triple",
+    "abstain_is_fail": false,
+    "escalate_on_exhaustion": "discard",
+    "max_retry_calls": null,
+    "prompt_version": "v1"
+  },
+  "n_passages": 100,
+  "n_refused_attempt0": 0,
+  "n_malformed_attempt0": 2,
+  "n_candidates_attempt0": 314,
+  "n_failed_attempt0": 179,
+  "n_accepted_attempt0": 135,
+  "n_retry_candidates": 436,
+  "n_recovered": 8,
+  "n_final_accepted": 143,
+  "n_anchored": 74,
+  "n_escalated": 0,
+  "n_format_repairs": 2,
+  "n_content_retries": 474,
+  "extra_calls": 476,
+  "extra_api_calls": 465,
+  "extra_input_tokens": 819559,
+  "extra_output_tokens": 322597,
+  "per_reason": {
+    "NO_SPAN_SUPPORT": {
+      "attempts": 404,
+      "recoveries": 6,
+      "chains": 172,
+      "chains_recovered": 6
+    },
+    "SPAN_UNRESOLVABLE": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "ENTITY_TYPE_INVALID": {
+      "attempts": 15,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "RELATION_UNKNOWN": {
+      "attempts": 51,
+      "recoveries": 0,
+      "chains": 5,
+      "chains_recovered": 0
+    },
+    "DOMAIN_VIOLATION": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "RANGE_VIOLATION": {
+      "attempts": 4,
+      "recoveries": 2,
+      "chains": 4,
+      "chains_recovered": 2
+    },
+    "CARDINALITY_VIOLATION": {
+      "attempts": 0,
+      "recoveries": 0,
+      "chains": 0,
+      "chains_recovered": 0
+    },
+    "MALFORMED": {
+      "attempts": 2,
+      "recoveries": 0,
+      "chains": 2,
+      "chains_recovered": 0
+    }
+  },
+  "terminations": {
+    "accepted": 8,
+    "budget_exhausted": 112,
+    "no_change": 6,
+    "oscillation": 21,
+    "declined": 4,
+    "duplicate_request": 30,
+    "not_retried": 0,
+    "global_budget_exhausted": 0,
+    "repaired": 2,
+    "refused": 0
+  },
+  "judges": {
+    "detect": "encoder_finetuned",
+    "verify": "shacl"
+  },
+  "research_grade": true,
+  "throughput": {
+    "calls_today": 465,
+    "calls_total": 465,
+    "elapsed_s": 2791.7782235,
+    "achieved_calls_per_hour": 599.6178299225136,
+    "sleep_s_total": 0.0
+  }
+}
