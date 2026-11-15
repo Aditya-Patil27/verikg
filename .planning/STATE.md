@@ -34,11 +34,11 @@ tokens per recovery. F1 does not rise. Full numbers: `EXPERIMENTS.md` § Milesto
 
 ### In flight
 
-- **Qwen3.5-4B dev runs (ADR-028 am. 1).** Kaggle kernel `aditya32211/verikg-smallmodel-dev`, pushed
-  2026-11-15 05:06 UTC, status RUNNING at 10:21 UTC. The kernel stops starting attempts at 11 h, so
-  it ends by about 16:10 UTC. When it ends: `make smallmodel-fetch`, then copy
-  `data/smallmodel_out/verikg/runs/run_*` into `runs/`, then `verikg eval` on each run, paired
-  scoring, `scripts/update_experiments.py`, and add the numbers to `sec:small`.
+- Nothing. The Qwen3.5-4B dev runs (ADR-028 am. 1) ended 2026-11-15 and are scored: B0 3c1195,
+  targeted 4f9e3e, random 449424, placebo 2a20a6. Recovered 148/92/2 of 408 (targeted vs random
+  McNemar p=6.5e-6); targeted lowers exact recall vs B0 (−1.5 [−3.3, −0.2]), F1 ns. Most failures
+  are free-form predicates (RELATION_UNKNOWN 331/408). In `EXPERIMENTS.md`, `sec:small`, `tab:small`,
+  abstract and conclusion. Paired files: `runs/paired_qwen4b_dev.json`, `runs/paired_f1_qwen4b_dev.json`.
 
 ## Week calendar
 
@@ -97,7 +97,7 @@ this one shapes the result), D-09, D-10, D-11, D-12.
 
 ### Pending Todos
 
-- Fetch, score and write up the Qwen3.5-4B dev runs (see "In flight")
+- Final paper pass and submission package (see `docs/HANDOFF_2026-11-15.md`)
 - Done: test touch 2 of 2 (`0f9c747`); Review-1 report drafted (`63b53be`) and uploaded
   2026-11-15; guide-deviation ADRs written (`63b53be`); fine-tuned detector run inside the loop on Claude dev (2026-11-13, lowers F1);
   ADR-025 relabelled detector rejected; dashboard behind `verikg serve` (FR-10, `4cc0537`, `0f7ba52`);
@@ -143,5 +143,5 @@ Full list with reasons: `.planning/ROADMAP.md` § "What was cut and why".
 Last session: 2026-11-15 (STATE.md re-synced to `0f9c747`)
 Stopped at: test touch 2 of 2 written into the paper. The Qwen3.5-4B kernel is running on Kaggle.
 
-Next: (1) Qwen3.5-4B results into `EXPERIMENTS.md` and `sec:small` when the kernel ends,
-(2) final paper pass and submission package by 2026-11-20.
+Next: final paper pass and submission package by 2026-11-20, split three ways in
+`docs/HANDOFF_2026-11-15.md`. Qwen3.5-4B results are in.

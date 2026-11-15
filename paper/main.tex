@@ -100,6 +100,9 @@ On the smaller gpt-oss-20b (dev, 160~failures) the stated reason
 clearly helps: targeted retry repairs 106, random resampling 69
 ($p{<}0.001$) at a quarter of the tokens per repair, and placebo~10;
 graph F1 still does not rise.
+Qwen3.5-4B keeps the order (148, 92 and~2 of 408), but most of its
+failures are off-vocabulary predicates, and the loop lowers recall
+below the no-retry baseline.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -1403,13 +1406,19 @@ and 65 of Haiku's 179 match a BioRED relation.
 So on held-out data too, the fine-tuned detector at this threshold
 rejects many correct triples, and retry wins back few of them.
 
-\subsection{A Smaller Extractor: gpt-oss-20b}
+\subsection{Smaller Extractors: gpt-oss-20b and Qwen3.5-4B}
 \label{sec:small}
 % Sources: run_2026_11_15_{b7088c,deab52,a628f7,ddff7e} (gpt-oss-20b) and
 % their gpt-oss-120b twins run_2026_09_21_{dc7bbb,46af21},
 % run_2026_09_23_{8ef2d8,3ba913}: results.json, eval_pair_match.json;
 % runs/paired_oss20b_dev.json (scripts/score_paired.py). ADR-028.
 % EXPERIMENTS.md, milestone row "gpt-oss-20b dev arms, ADR-028".
+% Qwen3.5-4B: run_2026_11_15_{3c1195 (B0), 4f9e3e (targeted),
+% 449424 (random), 2a20a6 (placebo)}: results.json, eval_pair_match.json;
+% runs/paired_qwen4b_dev.json; paired F1/recall/precision differences in
+% runs/paired_f1_qwen4b_dev.json (scripts/score_paired_f1.py).
+% ADR-028 amendment 1. EXPERIMENTS.md,
+% milestone row "Qwen3.5-4B dev arms, ADR-028 am. 1".
 
 All results so far come from large models.
 A small model makes more first-try mistakes, so it is where a repair
@@ -1426,15 +1435,17 @@ not pool them.
 
 \begin{table}[t]
   \centering
-  \caption{B0 and the three retry arms on dev with gpt-oss-20b and its
-  gpt-oss-120b twins (zero-shot detector, $t{=}0$, $k{=}3$,
-  100~passages).
-  Failures: 20b 160, 120b 27.
+  \caption{B0 and the three retry arms on dev with gpt-oss-20b,
+  Qwen3.5-4B and their gpt-oss-120b twins (zero-shot detector, $t{=}0$,
+  $k{=}3$, 100~passages).
+  Failures: 20b 160, Qwen 408, 120b 27.
+  Qwen answers with thinking off; gpt-oss reasons at ``low''.
   Gold: recoveries whose accepted triple matches a BioRED relation
   (exact).
   Source: \texttt{results.json} and \texttt{eval\_pair\_match.json} of
   the runs listed in Section~\ref{sec:small}, and
-  \texttt{runs/paired\_oss20b\_dev.json}.}
+  \texttt{runs/paired\_oss20b\_dev.json},
+  \texttt{runs/paired\_qwen4b\_dev.json}.}
   \label{tab:small}
   \small
   \setlength{\tabcolsep}{3pt}
@@ -1446,6 +1457,11 @@ not pool them.
          & Targeted & 106/160 & 2,556  & 23  & 16.2 [11.8, 20.6] \\
          & Random   &  69/160 & 10,422 & 19  & 15.9 [11.5, 20.8] \\
          & Placebo  &  10/160 & 38,116 & 2   & 14.3 [9.8, 19.5] \\
+    \midrule
+    Qwen & B0       & ---     & ---     & --- & 9.6 [6.2, 13.7] \\
+         & Targeted & 148/408 & 4,436   & 21  & 8.9 [6.0, 12.0] \\
+         & Random   &  92/408 & 22,064  & 25  & 9.1 [6.7, 12.0] \\
+         & Placebo  &   2/408 & 304,475 & 1   & 6.2 [4.1, 8.8] \\
     \midrule
     120b & B0       & ---     & ---    & --- & 16.4 [12.2, 20.9] \\
          & Targeted & 20/27   & 1,992  & 3   & 16.4 [12.2, 20.8] \\
@@ -1478,6 +1494,50 @@ retry turns them into valid triples, and the verifier accepts them,
 but few of them are the relation the annotators marked.
 Placebo lowers F1 (14.3), because it recovers few failures and the
 rest are dropped.
+
+\textbf{Qwen3.5-4B: the same order, and the judges now cost recall.}
+We ran the same four configurations with Qwen3.5-4B on Ollama, on a
+Kaggle T4 GPU.
+Only the model, the provider, the pacing and the thinking setting
+differ from the gpt-oss twins.
+Thinking is off, because with thinking on the model spent its whole
+output budget reasoning and returned nothing; gpt-oss cannot turn
+thinking off, so the two families are not matched on this setting.
+Qwen fails 398 of its 675 first-try triples (408~chains with the 10
+malformed passages).
+Targeted retry recovers 148, random resampling 92 and placebo~2
+(Table~\ref{tab:small}).
+Targeted beats random (exact McNemar $p{=}6.5\times10^{-6}$; 104
+failures only targeted fixes, 48 only random fixes) with 272 fewer
+retry calls (95\% CI [$-$387, $-$179]) and about a fifth of the tokens
+per recovery.
+Most chains start from \texttt{RELATION\_UNKNOWN} (331 of~408): the
+model writes free-form predicates such as \emph{associated\_with},
+\emph{causes} or \emph{increases} instead of a BioRED relation type,
+and the verifier rejects them.
+
+Here the loop does not reach B0.
+The detector rejects nothing at $t{=}0$, so every rejection is the
+verifier's, and 40 of the 398 rejected first-try triples match a
+BioRED relation.
+Against B0, targeted retry lowers exact recall by 1.5~points
+(paired 95\% CI [$-$3.3, $-$0.2]) and raises pair precision by
+3.7~points ([0.5, 6.8]); exact F1 does not change significantly
+($-$0.8, [$-$3.1, 1.0]).
+Under the lenient \emph{contains} matcher F1 drops by 4.3~points
+([$-$8.8, $-$0.3]).
+Random resampling's recoveries match gold more often than targeted
+retry's (25 of~92 against 21 of~148), and its exact pair precision is
+4.2~points higher ([0.9, 7.7]) at equal recall, so the cheaper repair
+is also the less faithful one.
+Targeted retry changes the predicate in 130 of its 144 recovered
+triples: told the predicate is unknown, the model picks an allowed type
+that the verifier accepts, often on a pair the annotators did not
+mark.
+For a small model the predicate vocabulary, not the retry policy, is
+the first thing to fix: constraining the output to the allowed relation
+types, or mapping common synonyms before verification, would remove
+most of these failures before the loop sees them.
 
 % =========================================================================
 \section{Analysis}
@@ -1945,6 +2005,9 @@ work.
 On the smaller gpt-oss-20b, which fails six times as many first tries,
 the tie with resampling breaks: targeted retry recovers 106 of~160
 against 69, with fewer calls and tokens (Section~\ref{sec:small}).
+Qwen3.5-4B repeats this order (148 against 92 of~408), but its
+failures are mostly free-form predicates, and for a model this small
+the relation vocabulary should be constrained before the loop runs.
 A threshold sweep confirms that zero-shot NLI detection cannot
 discriminate grounded from ungrounded biomedical triples at any
 operating point.
