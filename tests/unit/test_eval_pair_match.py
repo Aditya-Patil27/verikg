@@ -445,6 +445,19 @@ def test_a_judged_run_is_scored_on_the_triples_it_kept(run_env: tuple[Path, Path
     assert (exact["relation_recall"]["matched"], exact["relation_recall"]["total"]) == (1, 2)
 
 
+def test_a_re_asked_malformed_passage_keeps_its_first_passing_answer(run_env: tuple[Path, Path]) -> None:
+    """A passage whose first answer was malformed is asked again. Its new rows are
+    attempt 1 with no ``retry_of``; one that passes is kept, like an attempt-0 pass."""
+    run, data = run_env
+    judged_run(run, n_final_accepted=3)
+    c5 = make_candidate(PSG_B, "aspirin", "fever", 5, attempt=1)
+    with (run / "candidates.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(c5.model_dump_json() + "\n")
+    report = score_run(run, data)
+    assert report["n_candidates"] == 3
+    assert report["n_candidates_by_attempt"] == {"0": 1, "1": 2}
+
+
 def test_a_kept_count_that_disagrees_with_results_json_is_refused(run_env: tuple[Path, Path]) -> None:
     run, data = run_env
     judged_run(run, n_final_accepted=3)

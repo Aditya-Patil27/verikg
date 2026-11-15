@@ -74,8 +74,8 @@ def _kept(run_dir: Path, cands: list[Candidate]) -> tuple[list[Candidate], str]:
                     roots.add(chain["root_cand_id"])
                 if chain.get("accepted_cand_id"):
                     accepted.add(chain["accepted_cand_id"])
-    # Kept = attempt-0 non-roots + accepted retries
-    kept = [c for c in cands if (c.attempt_index == 0 and c.cand_id not in roots) or c.cand_id in accepted]
+    # Kept = first-try non-roots (attempt 0, or a re-asked malformed passage) + accepted retries
+    kept = [c for c in cands if (c.retry_of is None and c.cand_id not in roots) or c.cand_id in accepted]
     return kept, "kept"
 
 

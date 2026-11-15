@@ -242,7 +242,7 @@ class Store:
         return candidates, verdicts, self._jsonl(run_dir / "trajectories.jsonl")
 
     def _kept_ids(self, candidates: list[JSON], chains: list[JSON]) -> tuple[set[str], str]:
-        """Same rule as eval's scored set: attempt-0 passes plus accepted retries."""
+        """Same rule as eval's scored set: first-try passes plus accepted retries."""
         if not chains:
             return {c["cand_id"] for c in candidates}, "all"
         roots = {c["root_cand_id"] for c in chains if c.get("root_cand_id")}
@@ -250,7 +250,7 @@ class Store:
         kept = {
             c["cand_id"]
             for c in candidates
-            if (c["attempt_index"] == 0 and c["cand_id"] not in roots) or c["cand_id"] in accepted
+            if (c.get("retry_of") is None and c["cand_id"] not in roots) or c["cand_id"] in accepted
         }
         return kept, "kept"
 

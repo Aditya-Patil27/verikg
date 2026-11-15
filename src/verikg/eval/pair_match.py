@@ -460,7 +460,7 @@ def _kept(run_dir: Path, rows: list[Candidate]) -> tuple[list[Candidate], str]:
     """The triples a run output, and which set that is (``"kept"`` or ``"all"``).
 
     A run without judges outputs every row. A judged run (it has
-    ``trajectories.jsonl``) outputs its attempt-0 passes plus each chain's accepted
+    ``trajectories.jsonl``) outputs its first-try passes plus each chain's accepted
     retry; a rejected attempt is not output, even when it happens to be right.
     Cross-checked against ``results.json``'s ``n_final_accepted`` when present.
     """
@@ -477,7 +477,10 @@ def _kept(run_dir: Path, rows: list[Candidate]) -> tuple[list[Candidate], str]:
                     roots.add(chain["root_cand_id"])
                 if chain.get("accepted_cand_id"):
                     accepted.add(chain["accepted_cand_id"])
-    kept = [c for c in rows if (c.attempt_index == 0 and c.cand_id not in roots) or c.cand_id in accepted]
+    # A first try is either an attempt-0 row or, after a malformed passage was
+    # re-asked, an attempt-1 row with no ``retry_of``. It is kept unless it failed
+    # and became a chain's root; a retry of a candidate is kept only if accepted.
+    kept = [c for c in rows if (c.retry_of is None and c.cand_id not in roots) or c.cand_id in accepted]
     results_path = run_dir / "results.json"
     if results_path.is_file():
         expected = orjson.loads(results_path.read_bytes()).get("n_final_accepted")
