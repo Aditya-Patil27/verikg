@@ -21,6 +21,8 @@ from verikg.common.providers.openai_compat import ENDPOINTS, OpenAICompatProvide
 from verikg.common.providers.stub import StubProvider
 
 MODAL_BASE_URL_ENV = "MODAL_VLLM_BASE_URL"
+OLLAMA_BASE_URL_ENV = "OLLAMA_BASE_URL"
+OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1"
 
 __all__ = ["AnthropicProvider", "GeminiProvider", "OpenAICompatProvider", "StubProvider", "make_provider"]
 
@@ -47,9 +49,16 @@ def make_provider(name: str) -> LLMProvider:
                 f"{MODAL_BASE_URL_ENV} is not set; deploy scripts/modal_vllm.py and put <URL>/v1 in .env"
             )
         return OpenAICompatProvider("modal", base_url=base_url, api_key_env="MODAL_VLLM_API_KEY")
+    if name == "ollama":
+        # A local model served by Ollama (ADR-028). Ollama ignores the key, but the
+        # OpenAI-compatible route still wants a bearer header, so a fixed dummy is sent.
+        base_url = os.environ.get(OLLAMA_BASE_URL_ENV, "").strip() or OLLAMA_DEFAULT_BASE_URL
+        return OpenAICompatProvider(
+            "ollama", base_url=base_url, api_key_env="OLLAMA_API_KEY", api_key="ollama"
+        )
     if name in ENDPOINTS:
         base_url, api_key_env = ENDPOINTS[name]
         # ``name`` is one of ENDPOINTS' keys, each a member of ``Provider``.
         return OpenAICompatProvider(name, base_url=base_url, api_key_env=api_key_env)  # type: ignore[arg-type]
-    known = sorted({"stub", "gemini", "anthropic", "modal", *ENDPOINTS})
+    known = sorted({"stub", "gemini", "anthropic", "modal", "ollama", *ENDPOINTS})
     raise ValueError(f"unknown LLM provider {name!r}; known providers: {', '.join(known)}")

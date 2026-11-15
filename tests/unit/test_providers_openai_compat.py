@@ -196,6 +196,14 @@ def test_baseten_refuses_a_schema_and_sends_reasoning_effort() -> None:
         build_request_body(groq_request(provider="baseten", response_format=EXTRACTION_SCHEMA))
 
 
+def test_ollama_sends_reasoning_effort_none_and_keeps_the_schema() -> None:
+    body = build_request_body(
+        groq_request(provider="ollama", thinking_level="none", response_format=EXTRACTION_SCHEMA)
+    )
+    assert body["reasoning_effort"] == "none"
+    assert body["response_format"]["type"] == "json_schema"
+
+
 def test_a_400_with_a_string_error_is_reported_not_crashed() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(400, json={"error": "Model version x is deactivated."})
@@ -508,7 +516,9 @@ def test_make_provider_missing_key_raises(
 
 
 def test_make_provider_unknown_name_lists_known() -> None:
-    with pytest.raises(ValueError, match="anthropic, baseten, gemini, groq, modal, nvidia, openrouter, stub"):
+    with pytest.raises(
+        ValueError, match="anthropic, baseten, gemini, groq, modal, nvidia, ollama, openrouter, stub"
+    ):
         make_provider("claude")
 
 
@@ -521,3 +531,19 @@ def test_modal_reads_its_url_from_the_environment(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("MODAL_VLLM_BASE_URL", "https://example--verikg-vllm-serve.modal.run/v1")
     monkeypatch.setenv("MODAL_VLLM_API_KEY", "k")
     assert make_provider("modal").name == "modal"
+
+
+def test_ollama_defaults_to_localhost_and_needs_no_key(
+    monkeypatch: pytest.MonkeyPatch, no_dotenv: None
+) -> None:
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    built = make_provider("ollama")
+    assert isinstance(built, OpenAICompatProvider)
+    assert built.name == "ollama"
+    assert "http://localhost:11434/v1" in repr(built)
+
+
+def test_ollama_reads_its_url_from_the_environment(monkeypatch: pytest.MonkeyPatch, no_dotenv: None) -> None:
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://gpu-box:11434/v1")
+    assert "http://gpu-box:11434/v1" in repr(make_provider("ollama"))

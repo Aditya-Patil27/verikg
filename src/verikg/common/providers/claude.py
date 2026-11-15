@@ -55,6 +55,7 @@ ALLOWED_MODELS: Final[frozenset[str]] = frozenset(
 #: Sonnet 5.5 rejects ``disabled`` with a 400; it takes ``between_tools`` instead
 #: (see :data:`_THINKING_OFF`).
 _THINKING: Final[dict[str, tuple[dict[str, str], str]]] = {
+    "none": ({"type": "disabled"}, "low"),
     "minimal": ({"type": "disabled"}, "low"),
     "low": ({"type": "adaptive"}, "low"),
     "medium": ({"type": "adaptive"}, "medium"),

@@ -22,12 +22,16 @@ from verikg.common.schemas import Base, CacheRef
 #: no deleting files. Nothing else in the codebase may write to this.
 CACHE_VERSION = 1
 
-Provider = Literal["gemini", "groq", "nvidia", "openrouter", "anthropic", "baseten", "modal", "stub"]
+Provider = Literal[
+    "gemini", "groq", "nvidia", "openrouter", "anthropic", "baseten", "modal", "ollama", "stub"
+]
 
 #: How hard a reasoning model may think before answering. Lower-case on purpose:
 #: it is the spelling both Gemini's ``thinkingLevel`` and the OpenAI-compatible
 #: ``reasoning_effort`` accept, so adapters pass it through untranslated.
-ThinkingLevel = Literal["minimal", "low", "medium", "high"]
+#: ``none`` turns thinking off on models where "low" still thinks without limit
+#: (Qwen3.5 on Ollama, ADR-028 amendment 1). gpt-oss cannot turn it off.
+ThinkingLevel = Literal["none", "minimal", "low", "medium", "high"]
 
 
 class LLMRequest(Base):

@@ -87,7 +87,8 @@ ENDPOINTS: Final[dict[str, tuple[str, str]]] = {
 }
 
 #: Providers whose docs list ``reasoning_effort``. NIM's do not (see module docstring).
-REASONING_EFFORT_PROVIDERS: Final[frozenset[str]] = frozenset({"groq", "openrouter", "baseten"})
+#: Ollama's OpenAI-compatibility page lists it (docs.ollama.com, checked 2026-11-15).
+REASONING_EFFORT_PROVIDERS: Final[frozenset[str]] = frozenset({"groq", "openrouter", "baseten", "ollama"})
 
 #: Providers with no JSON mode or structured output. Muse Spark Open on Baseten
 #: has neither. A ``response_format`` is refused rather than dropped, so the cache
