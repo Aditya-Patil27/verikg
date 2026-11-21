@@ -1,0 +1,358 @@
+# VeriKG constraint set — Wikidata v1
+# ADR-005: declarative YAML, SHACL-inspired semantics
+#
+# Version: wikidata.v1  — never mutate in place; create wikidata.v2 for changes.
+# Source:  Wikidata property constraints (CC0). P-codes from Wikidata as of 2026-09.
+#          Uses P-code strings as targetRelation identifiers so the validator
+#          matches the predicate URI/surface returned by Wikidata-trained extractors.
+# Issued:  2026-09-11
+#
+# FR-5.4: one constraint interface, two constraint sets (umls_semnet.v1.yaml + this file).
+
+meta:
+  schema_version: "wikidata.v1"
+  tbox_source: "Wikidata property constraints (CC0, 2026-09)"
+  issued: "2026-09-11"
+
+# ---------------------------------------------------------------------------
+# Classes — coarse entity types used by general-domain extractors.
+# uri_prefix maps to Wikidata item QIDs for the type.
+# ---------------------------------------------------------------------------
+classes:
+  - name: Human
+    uri_prefix: "wd:Q5"
+  - name: Organization
+    uri_prefix: "wd:Q43229"
+  - name: Country
+    uri_prefix: "wd:Q6256"
+  - name: City
+    uri_prefix: "wd:Q515"
+  - name: Location
+    uri_prefix: "wd:Q17334923"
+  - name: AdministrativeEntity
+    uri_prefix: "wd:Q56061"
+  - name: Taxon
+    uri_prefix: "wd:Q16521"
+  - name: ChemicalCompound
+    uri_prefix: "wd:Q11173"
+  - name: Drug
+    uri_prefix: "wd:Q12140"
+  - name: Disease
+    uri_prefix: "wd:Q12136"
+  - name: Gene
+    uri_prefix: "wd:Q7187"
+  - name: Protein
+    uri_prefix: "wd:Q8054"
+  - name: Work
+    uri_prefix: "wd:Q386724"
+  - name: CreativeWork
+    uri_prefix: "wd:Q17537576"
+  - name: Event
+    uri_prefix: "wd:Q1190554"
+  - name: PointInTime
+    uri_prefix: "wd:Q186408"
+  - name: Occupation
+    uri_prefix: "wd:Q12737077"
+  - name: Language
+    uri_prefix: "wd:Q34770"
+  - name: AcademicDiscipline
+    uri_prefix: "wd:Q11862829"
+
+# ---------------------------------------------------------------------------
+# Shapes
+# ---------------------------------------------------------------------------
+shapes:
+
+  # ---- P31 — instance of -------------------------------------------------
+  # X instance_of Y: X is a specific entity, Y is a class/type.
+  # No domain restriction (any entity can be an instance of something).
+
+  - id: "wd:P31-range"
+    targetRelation: "P31"
+    constraint: "range"
+    allowedTypes:
+      - Taxon
+      - Organization
+      - Country
+      - City
+      - Location
+      - Human
+      - ChemicalCompound
+      - Drug
+      - Disease
+      - Gene
+      - Protein
+      - Work
+      - CreativeWork
+      - Event
+      - Occupation
+      - Language
+      - AcademicDiscipline
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- P279 — subclass of ------------------------------------------------
+
+  - id: "wd:P279-range"
+    targetRelation: "P279"
+    constraint: "range"
+    allowedTypes:
+      - Taxon
+      - Organization
+      - Country
+      - City
+      - Location
+      - ChemicalCompound
+      - Drug
+      - Disease
+      - Gene
+      - Protein
+      - Work
+      - CreativeWork
+      - Event
+      - Occupation
+      - Language
+      - AcademicDiscipline
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- P17 — country -----------------------------------------------------
+  # X is in country Y. Y must be a Country.
+
+  - id: "wd:P17-domain"
+    targetRelation: "P17"
+    constraint: "domain"
+    allowedTypes:
+      - Location
+      - City
+      - AdministrativeEntity
+      - Organization
+      - Human
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "wd:P17-range"
+    targetRelation: "P17"
+    constraint: "range"
+    allowedTypes:
+      - Country
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- P131 — located in administrative entity ---------------------------
+
+  - id: "wd:P131-domain"
+    targetRelation: "P131"
+    constraint: "domain"
+    allowedTypes:
+      - City
+      - Location
+      - Organization
+      - AdministrativeEntity
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "wd:P131-range"
+    targetRelation: "P131"
+    constraint: "range"
+    allowedTypes:
+      - Country
+      - AdministrativeEntity
+      - City
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- P361 — part of ----------------------------------------------------
+
+  - id: "wd:P361-range"
+    targetRelation: "P361"
+    constraint: "range"
+    allowedTypes:
+      - Organization
+      - Country
+      - Location
+      - AdministrativeEntity
+      - Taxon
+      - Work
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- P527 — has part ---------------------------------------------------
+
+  - id: "wd:P527-range"
+    targetRelation: "P527"
+    constraint: "range"
+    allowedTypes:
+      - Organization
+      - Location
+      - AdministrativeEntity
+      - Taxon
+      - Work
+      - Gene
+      - Protein
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- P569 — date of birth ----------------------------------------------
+  # Functional: a person has exactly one date of birth.
+
+  - id: "wd:P569-domain"
+    targetRelation: "P569"
+    constraint: "domain"
+    allowedTypes:
+      - Human
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "wd:P569-range"
+    targetRelation: "P569"
+    constraint: "range"
+    allowedTypes:
+      - PointInTime
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  - id: "wd:P569-cardinality"
+    targetRelation: "P569"
+    constraint: "cardinality"
+    allowedTypes: []
+    maxCount: 1
+    reason_code: "CARDINALITY_VIOLATION"
+
+  # ---- P570 — date of death ----------------------------------------------
+  # Functional: a person has at most one date of death.
+
+  - id: "wd:P570-domain"
+    targetRelation: "P570"
+    constraint: "domain"
+    allowedTypes:
+      - Human
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "wd:P570-range"
+    targetRelation: "P570"
+    constraint: "range"
+    allowedTypes:
+      - PointInTime
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  - id: "wd:P570-cardinality"
+    targetRelation: "P570"
+    constraint: "cardinality"
+    allowedTypes: []
+    maxCount: 1
+    reason_code: "CARDINALITY_VIOLATION"
+
+  # ---- P19 — place of birth ----------------------------------------------
+  # Functional: one place of birth per person.
+
+  - id: "wd:P19-domain"
+    targetRelation: "P19"
+    constraint: "domain"
+    allowedTypes:
+      - Human
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "wd:P19-range"
+    targetRelation: "P19"
+    constraint: "range"
+    allowedTypes:
+      - City
+      - Location
+      - Country
+      - AdministrativeEntity
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  - id: "wd:P19-cardinality"
+    targetRelation: "P19"
+    constraint: "cardinality"
+    allowedTypes: []
+    maxCount: 1
+    reason_code: "CARDINALITY_VIOLATION"
+
+  # ---- P21 — sex or gender -----------------------------------------------
+  # Functional.
+
+  - id: "wd:P21-domain"
+    targetRelation: "P21"
+    constraint: "domain"
+    allowedTypes:
+      - Human
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "wd:P21-cardinality"
+    targetRelation: "P21"
+    constraint: "cardinality"
+    allowedTypes: []
+    maxCount: 1
+    reason_code: "CARDINALITY_VIOLATION"
+
+  # ---- P106 — occupation -------------------------------------------------
+
+  - id: "wd:P106-domain"
+    targetRelation: "P106"
+    constraint: "domain"
+    allowedTypes:
+      - Human
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "wd:P106-range"
+    targetRelation: "P106"
+    constraint: "range"
+    allowedTypes:
+      - Occupation
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- P577 — publication date -------------------------------------------
+  # Functional per work.
+
+  - id: "wd:P577-domain"
+    targetRelation: "P577"
+    constraint: "domain"
+    allowedTypes:
+      - Work
+      - CreativeWork
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "wd:P577-range"
+    targetRelation: "P577"
+    constraint: "range"
+    allowedTypes:
+      - PointInTime
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  - id: "wd:P577-cardinality"
+    targetRelation: "P577"
+    constraint: "cardinality"
+    allowedTypes: []
+    maxCount: 1
+    reason_code: "CARDINALITY_VIOLATION"
+
+  # ---- P50 — author ------------------------------------------------------
+
+  - id: "wd:P50-domain"
+    targetRelation: "P50"
+    constraint: "domain"
+    allowedTypes:
+      - Work
+      - CreativeWork
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "wd:P50-range"
+    targetRelation: "P50"
+    constraint: "range"
+    allowedTypes:
+      - Human
+      - Organization
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"

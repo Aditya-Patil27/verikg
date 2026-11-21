@@ -1,0 +1,374 @@
+# VeriKG constraint set — UMLS Semantic Network v1
+# ADR-005: declarative YAML, SHACL-inspired semantics
+# Format: targetClass / path / class / datatype / cardinality
+#
+# Version: umls.v1  — never mutate in place; create umls.v2 for changes.
+# Source:  UMLS Semantic Network 2023AA (public-tier type hierarchy).
+#          Full Metathesaurus concept coverage added in P3.4 (pending UTS licence).
+# Issued:  2026-09-11
+#
+# FR-5.4: one constraint interface, two constraint sets (this file + wikidata.v1.yaml).
+# Kept as umls_semnet.v1.yaml: the pipeline's umls.v1.yaml is a different, smaller set.
+# FR-5.5: declarative, versioned, diffable — this file IS the constraint set.
+
+meta:
+  schema_version: "umls.v1"
+  tbox_source: "UMLS Semantic Network 2023AA (public tier — type system only)"
+  issued: "2026-09-11"
+
+# ---------------------------------------------------------------------------
+# Classes (Semantic Types). Each name matches UMLS Semantic Type labels.
+# uri_prefix is the Semantic Type identifier (TUI) from the UMLS Semantic Network.
+# ---------------------------------------------------------------------------
+classes:
+  - name: Disease_or_Syndrome
+    uri_prefix: "UMLS:T047"
+  - name: Sign_or_Symptom
+    uri_prefix: "UMLS:T184"
+  - name: Finding
+    uri_prefix: "UMLS:T033"
+  - name: Pharmacologic_Substance
+    uri_prefix: "UMLS:T121"
+  - name: Antibiotic
+    uri_prefix: "UMLS:T195"
+  - name: Biologically_Active_Substance
+    uri_prefix: "UMLS:T123"
+  - name: Immunologic_Factor
+    uri_prefix: "UMLS:T129"
+  - name: Gene_or_Genome
+    uri_prefix: "UMLS:T028"
+  - name: Amino_Acid_Peptide_or_Protein
+    uri_prefix: "UMLS:T116"
+  - name: Enzyme
+    uri_prefix: "UMLS:T126"
+  - name: Receptor
+    uri_prefix: "UMLS:T192"
+  - name: Organism
+    uri_prefix: "UMLS:T001"
+  - name: Bacterium
+    uri_prefix: "UMLS:T007"
+  - name: Virus
+    uri_prefix: "UMLS:T005"
+  - name: Cell
+    uri_prefix: "UMLS:T025"
+  - name: Body_Part_or_Organ_or_Organ_Component
+    uri_prefix: "UMLS:T023"
+  - name: Tissue
+    uri_prefix: "UMLS:T024"
+  - name: Therapeutic_or_Preventive_Procedure
+    uri_prefix: "UMLS:T061"
+  - name: Laboratory_Procedure
+    uri_prefix: "UMLS:T059"
+  - name: Diagnostic_Procedure
+    uri_prefix: "UMLS:T060"
+  - name: Pathologic_Function
+    uri_prefix: "UMLS:T046"
+  - name: Biologic_Function
+    uri_prefix: "UMLS:T038"
+  - name: Molecular_Function
+    uri_prefix: "UMLS:T044"
+  - name: Quantitative_Concept
+    uri_prefix: "UMLS:T081"
+  - name: Temporal_Concept
+    uri_prefix: "UMLS:T079"
+
+# ---------------------------------------------------------------------------
+# Shapes — one shape per (relation × constraint_type).
+# Each shape fires exactly one reason_code on violation.
+# ---------------------------------------------------------------------------
+shapes:
+
+  # ---- treats ------------------------------------------------------------
+  # A Pharmacologic_Substance / Antibiotic treats a Disease_or_Syndrome or symptom.
+
+  - id: "umls:treats-domain"
+    targetRelation: "treats"
+    constraint: "domain"
+    allowedTypes:
+      - Pharmacologic_Substance
+      - Antibiotic
+      - Biologically_Active_Substance
+      - Immunologic_Factor
+      - Therapeutic_or_Preventive_Procedure
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:treats-range"
+    targetRelation: "treats"
+    constraint: "range"
+    allowedTypes:
+      - Disease_or_Syndrome
+      - Sign_or_Symptom
+      - Finding
+      - Pathologic_Function
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- causes ------------------------------------------------------------
+  # A substance/organism/procedure causes a disease/symptom.
+
+  - id: "umls:causes-domain"
+    targetRelation: "causes"
+    constraint: "domain"
+    allowedTypes:
+      - Pharmacologic_Substance
+      - Biologically_Active_Substance
+      - Bacterium
+      - Virus
+      - Organism
+      - Therapeutic_or_Preventive_Procedure
+      - Gene_or_Genome
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:causes-range"
+    targetRelation: "causes"
+    constraint: "range"
+    allowedTypes:
+      - Disease_or_Syndrome
+      - Sign_or_Symptom
+      - Finding
+      - Pathologic_Function
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- has_ingredient ----------------------------------------------------
+  # A compound has_ingredient another substance. Not functional (a drug may
+  # have multiple ingredients).
+
+  - id: "umls:has_ingredient-domain"
+    targetRelation: "has_ingredient"
+    constraint: "domain"
+    allowedTypes:
+      - Pharmacologic_Substance
+      - Antibiotic
+      - Biologically_Active_Substance
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:has_ingredient-range"
+    targetRelation: "has_ingredient"
+    constraint: "range"
+    allowedTypes:
+      - Pharmacologic_Substance
+      - Biologically_Active_Substance
+      - Amino_Acid_Peptide_or_Protein
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- isa ----------------------------------------------------------------
+  # Subtype isa Supertype — both must be typed entities.
+
+  - id: "umls:isa-domain"
+    targetRelation: "isa"
+    constraint: "domain"
+    allowedTypes:
+      - Disease_or_Syndrome
+      - Pharmacologic_Substance
+      - Gene_or_Genome
+      - Organism
+      - Amino_Acid_Peptide_or_Protein
+      - Body_Part_or_Organ_or_Organ_Component
+      - Therapeutic_or_Preventive_Procedure
+      - Laboratory_Procedure
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:isa-range"
+    targetRelation: "isa"
+    constraint: "range"
+    allowedTypes:
+      - Disease_or_Syndrome
+      - Pharmacologic_Substance
+      - Gene_or_Genome
+      - Organism
+      - Amino_Acid_Peptide_or_Protein
+      - Body_Part_or_Organ_or_Organ_Component
+      - Therapeutic_or_Preventive_Procedure
+      - Laboratory_Procedure
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- part_of ------------------------------------------------------------
+  # Body-part / cell partonomics.
+
+  - id: "umls:part_of-domain"
+    targetRelation: "part_of"
+    constraint: "domain"
+    allowedTypes:
+      - Body_Part_or_Organ_or_Organ_Component
+      - Tissue
+      - Cell
+      - Gene_or_Genome
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:part_of-range"
+    targetRelation: "part_of"
+    constraint: "range"
+    allowedTypes:
+      - Body_Part_or_Organ_or_Organ_Component
+      - Tissue
+      - Organism
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- location_of --------------------------------------------------------
+  # A disorder is location_of a body part.
+
+  - id: "umls:location_of-domain"
+    targetRelation: "location_of"
+    constraint: "domain"
+    allowedTypes:
+      - Disease_or_Syndrome
+      - Pathologic_Function
+      - Finding
+      - Sign_or_Symptom
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:location_of-range"
+    targetRelation: "location_of"
+    constraint: "range"
+    allowedTypes:
+      - Body_Part_or_Organ_or_Organ_Component
+      - Tissue
+      - Cell
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- associated_with ----------------------------------------------------
+
+  - id: "umls:associated_with-domain"
+    targetRelation: "associated_with"
+    constraint: "domain"
+    allowedTypes:
+      - Disease_or_Syndrome
+      - Gene_or_Genome
+      - Pharmacologic_Substance
+      - Finding
+      - Sign_or_Symptom
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:associated_with-range"
+    targetRelation: "associated_with"
+    constraint: "range"
+    allowedTypes:
+      - Disease_or_Syndrome
+      - Gene_or_Genome
+      - Pharmacologic_Substance
+      - Finding
+      - Sign_or_Symptom
+      - Biologic_Function
+      - Molecular_Function
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- inhibits -----------------------------------------------------------
+  # A pharmacologic substance inhibits a gene/protein/function.
+
+  - id: "umls:inhibits-domain"
+    targetRelation: "inhibits"
+    constraint: "domain"
+    allowedTypes:
+      - Pharmacologic_Substance
+      - Antibiotic
+      - Biologically_Active_Substance
+      - Gene_or_Genome
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:inhibits-range"
+    targetRelation: "inhibits"
+    constraint: "range"
+    allowedTypes:
+      - Gene_or_Genome
+      - Amino_Acid_Peptide_or_Protein
+      - Enzyme
+      - Receptor
+      - Biologic_Function
+      - Molecular_Function
+      - Pathologic_Function
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- produces -----------------------------------------------------------
+
+  - id: "umls:produces-domain"
+    targetRelation: "produces"
+    constraint: "domain"
+    allowedTypes:
+      - Gene_or_Genome
+      - Organism
+      - Cell
+      - Biologically_Active_Substance
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:produces-range"
+    targetRelation: "produces"
+    constraint: "range"
+    allowedTypes:
+      - Amino_Acid_Peptide_or_Protein
+      - Biologically_Active_Substance
+      - Enzyme
+      - Finding
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- disrupts -----------------------------------------------------------
+
+  - id: "umls:disrupts-domain"
+    targetRelation: "disrupts"
+    constraint: "domain"
+    allowedTypes:
+      - Disease_or_Syndrome
+      - Pharmacologic_Substance
+      - Gene_or_Genome
+      - Virus
+      - Bacterium
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:disrupts-range"
+    targetRelation: "disrupts"
+    constraint: "range"
+    allowedTypes:
+      - Biologic_Function
+      - Molecular_Function
+      - Pathologic_Function
+      - Cell
+      - Organism
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  # ---- diagnoses ----------------------------------------------------------
+  # A procedure diagnoses a disease. Functional: one procedure yields one
+  # diagnosis per patient context — modelled as maxCount=1 here.
+
+  - id: "umls:diagnoses-domain"
+    targetRelation: "diagnoses"
+    constraint: "domain"
+    allowedTypes:
+      - Laboratory_Procedure
+      - Diagnostic_Procedure
+    maxCount: null
+    reason_code: "DOMAIN_VIOLATION"
+
+  - id: "umls:diagnoses-range"
+    targetRelation: "diagnoses"
+    constraint: "range"
+    allowedTypes:
+      - Disease_or_Syndrome
+      - Finding
+      - Sign_or_Symptom
+    maxCount: null
+    reason_code: "RANGE_VIOLATION"
+
+  - id: "umls:diagnoses-cardinality"
+    targetRelation: "diagnoses"
+    constraint: "cardinality"
+    allowedTypes: []
+    maxCount: 1
+    reason_code: "CARDINALITY_VIOLATION"
