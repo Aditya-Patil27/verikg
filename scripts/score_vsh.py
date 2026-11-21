@@ -111,6 +111,23 @@ def _load_trajectories(run_dir: Path) -> list[dict[str, Any]]:
         return [orjson.loads(line) for line in fh if line.strip()]
 
 
+def _format_repair_accepted(cands: list[Candidate], chains: list[dict[str, Any]]) -> int:
+    """Accepted triples that came from a format repair, not from a retry.
+
+    When the first answer is malformed, a ``passage`` chain re-asks for the whole
+    passage; its triples carry ``attempt_index`` 1 but no step names them. They
+    were never rejected, so they are not recoveries. ``results.json`` counts
+    them in ``n_recovered`` (every accepted triple with ``attempt_index > 0``),
+    so the cross-check needs this number to explain the difference.
+    """
+    repaired = {ch["passage_id"] for ch in chains if ch.get("kind") == "passage"}
+    roots = {ch["root_cand_id"] for ch in chains if ch.get("root_cand_id")}
+    stepped = {s["cand_id"] for ch in chains for s in ch.get("steps", []) if s.get("cand_id")}
+    return sum(
+        c.passage_id in repaired and c.attempt_index == 1 and c.cand_id not in roots | stepped for c in cands
+    )
+
+
 def _tally(
     cands: list[Candidate],
     chains: list[dict[str, Any]],
@@ -301,11 +318,16 @@ def main() -> None:
     for p in passage_ids:
         total.update(counts[p])
 
-    # Cross-check the rebuilt sets against results.json
+    # Cross-check the rebuilt sets against results.json, which also counts
+    # format-repair triples as recovered
+    n_format_repair = _format_repair_accepted(cands, chains)
     results_path = run / "results.json"
     if results_path.is_file():
         results = orjson.loads(results_path.read_bytes())
-        for key, ours in (("n_recovered", total["recovered"]), ("n_accepted_attempt0", total["first_try"])):
+        for key, ours in (
+            ("n_recovered", total["recovered"] + n_format_repair),
+            ("n_accepted_attempt0", total["first_try"]),
+        ):
             theirs = results.get(key)
             if theirs is not None and theirs != ours:
                 sys.exit(f"ERROR: rebuilt {ours} for {key}, but results.json says {theirs}")
@@ -317,6 +339,7 @@ def main() -> None:
         "arm": arm,
         "detect_threshold": threshold,
         "n_passages": len(passage_ids),
+        "n_format_repair_accepted": n_format_repair,
         "bootstrap": {
             "unit": "passage",
             "method": "percentile",

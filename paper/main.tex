@@ -57,7 +57,8 @@
 % (t=0.5): results.json, chains.jsonl, vsh.json (gold match, typed
 % recoveries); runs/detector_eval.json. Test split: run_2026_10_22_bb2cf2,
 % run_2026_10_22_a0e320, run_2026_10_22_9c2b00 (results.json, vsh.json);
-% runs/paired_test.json.
+% runs/paired_test.json. Gold-match gap on later models: vsh.json of the
+% runs in tab:vsh-all (Sonnet test run_2026_11_15_59f4a3).
 Large language models (LLMs) can extract relation triples from
 biomedical abstracts, and a schema verifier can reject triples that
 break its rules.
@@ -88,8 +89,12 @@ The gpt-oss run on the frozen test split (30~failures) replicates the main
 result: targeted retry and resampling each repair 14, targeted at
 about half the tokens per repair (3.7K vs.\ 7.4K), both beat placebo
 (4), and graph quality does not differ.
-The dev gold-match gap does not replicate: on test, 6 of the 14
-targeted repairs match a BioRED relation.
+On this gpt-oss test run the dev gold-match gap does not replicate:
+6 of the 14 targeted repairs match a BioRED relation.
+On every later model it does, for targeted retry only: in six of eight
+runs, including Sonnet on test (5 of 20 repairs against 65\% of
+first-try triples), targeted repairs match gold significantly less
+often than first-try triples, and random resampling's never do.
 On dev with two Claude models and the fine-tuned detector in the loop,
 the recovery order holds (targeted 31 and 26, random 19 and~9,
 placebo 8 and~5), but the detector rejects many correct triples and
@@ -203,7 +208,10 @@ We make four contributions:
         check.
         When both types are required, the targeted lead on unknown
         relations disappears (6 vs.\ 7 accepted).
-        On test, the gold-match gap does not replicate.
+        On the gpt-oss test run the gold-match gap does not replicate.
+        On the Claude, gpt-oss-20b and Qwen runs it does for targeted
+        retry in six of eight runs, including Sonnet on test, and for
+        random resampling in none (Section~\ref{sec:gaming}).
   \item A negative result for one detector setting.
         The zero-shot NLI detector (DeBERTa-v3-base-mnli-fever-anli, one
         hypothesis template) ranks first-try triples no better than
@@ -1357,25 +1365,28 @@ answer, so its arms start from 181 failures (Table~\ref{tab:claude-test}).
   Claude models ($t{=}0.9476$, $k{=}3$, 100~passages).
   Failures: Sonnet 152, Haiku 181.
   Columns as in Table~\ref{tab:claude}.
-  Source: \texttt{results.json} and \texttt{eval\_pair\_match.json} of
-  the eight runs listed in Section~\ref{sec:claude-test}, and
+  Gold: recoveries whose accepted triple matches a BioRED relation
+  (exact).
+  Source: \texttt{results.json}, \texttt{eval\_pair\_match.json} and
+  \texttt{vsh.json} (Gold) of the eight runs listed in
+  Section~\ref{sec:claude-test}, and
   \texttt{runs/paired\_\{sonnet,haiku\}\_test.json}.}
   \label{tab:claude-test}
   \small
-  \setlength{\tabcolsep}{3pt}
-  \begin{tabular}{@{}llrrrrc@{}}
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular}{@{}llrrrrrc@{}}
     \toprule
-    Model & Arm & Recovered & Tok/recov. & P & R & F1 [95\% CI] \\
+    Model & Arm & Recovered & Tok/recov. & Gold & P & R & F1 [95\% CI] \\
     \midrule
-    Sonnet & B0       & ---    & ---     & 60.6 & 17.1 & 26.6 [20.1, 33.3] \\
-           & Targeted & 20/152 & 40,314  & 59.9 & 10.2 & 17.4 [10.0, 26.5] \\
-           & Random   &  8/152 & 76,904  & 65.2 & 10.1 & 17.5 [10.0, 26.7] \\
-           & Placebo  &  3/152 & 233,450 & 65.4 & 10.1 & 17.4 [9.8, 26.7] \\
+    Sonnet & B0       & ---    & ---     & --- & 60.6 & 17.1 & 26.6 [20.1, 33.3] \\
+           & Targeted & 20/152 & 40,314  & 5   & 59.9 & 10.2 & 17.4 [10.0, 26.5] \\
+           & Random   &  8/152 & 76,904  & 5   & 65.2 & 10.1 & 17.5 [10.0, 26.7] \\
+           & Placebo  &  3/152 & 233,450 & 2   & 65.4 & 10.1 & 17.4 [9.8, 26.7] \\
     \midrule
-    Haiku  & B0       & ---    & ---     & 43.9 & 14.4 & 21.7 [15.8, 28.2] \\
-           & Targeted & 24/181 & 42,324  & 52.8 & 10.1 & 17.0 [10.3, 25.3] \\
-           & Random   & 16/181 & 63,050  & 53.0 &  9.8 & 16.5 [9.9, 25.2] \\
-           & Placebo  &  8/181 & 142,770 & 54.5 &  9.6 & 16.4 [9.6, 25.1] \\
+    Haiku  & B0       & ---    & ---     & --- & 43.9 & 14.4 & 21.7 [15.8, 28.2] \\
+           & Targeted & 24/181 & 42,324  & 11  & 52.8 & 10.1 & 17.0 [10.3, 25.3] \\
+           & Random   & 16/181 & 63,050  & 7   & 53.0 &  9.8 & 16.5 [9.9, 25.2] \\
+           & Placebo  &  8/181 & 142,770 & 5   & 54.5 &  9.6 & 16.4 [9.6, 25.1] \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1441,7 +1452,7 @@ not pool them.
   Failures: 20b 160, Qwen 408, 120b 27.
   Qwen answers with thinking off; gpt-oss reasons at ``low''.
   Gold: recoveries whose accepted triple matches a BioRED relation
-  (exact).
+  (exact), from each run's \texttt{vsh.json}.
   Source: \texttt{results.json} and \texttt{eval\_pair\_match.json} of
   the runs listed in Section~\ref{sec:small}, and
   \texttt{runs/paired\_oss20b\_dev.json},
@@ -1455,7 +1466,7 @@ not pool them.
     \midrule
     20b  & B0       & ---     & ---    & --- & 15.9 [11.2, 20.8] \\
          & Targeted & 106/160 & 2,556  & 23  & 16.2 [11.8, 20.6] \\
-         & Random   &  69/160 & 10,422 & 19  & 15.9 [11.5, 20.8] \\
+         & Random   &  69/160 & 10,422 & 20  & 15.9 [11.5, 20.8] \\
          & Placebo  &  10/160 & 38,116 & 2   & 14.3 [9.8, 19.5] \\
     \midrule
     Qwen & B0       & ---     & ---     & --- & 9.6 [6.2, 13.7] \\
@@ -1684,6 +1695,74 @@ For comparison, random resampling dropped a type in 4 of its
 of~5 (\texttt{run\_2026\_09\_23\_3ba913}).
 These are mechanism counts over $n{=}27$ failures, not a significance
 test.
+
+% Source: vsh.json (scripts/score_vsh.py) of the targeted and random runs
+% named in Table~\ref{tab:vsh-all}. Format-repair triples (malformed first
+% answer, re-asked) are not recoveries; n_format_repair_accepted in vsh.json.
+\begin{table}[t]
+  \centering
+  \caption{Gold match of recoveries against first-try accepted triples,
+  for every later model (exact pair matcher).
+  Gap: first-try minus recovered gold match, in percentage points,
+  95\% bootstrap interval over passages.
+  Made: recoveries with a blank entity type where the rejected triple
+  had one (\texttt{n\_type\_dropped}).
+  Claude rows use the fine-tuned detector; 20b and Qwen the zero-shot
+  detector at $t{=}0$.
+  Qwen answers with thinking off; gpt-oss reasons at ``low''.
+  Source: \texttt{vsh.json} of
+  Sonnet dev \texttt{run\_2026\_11\_13\_\{3dd261,46f922\}} ($t{=}0.9476$),
+  \texttt{\{d1ba8d,b8027d\}} ($t{=}0.5$);
+  Haiku dev \texttt{\{c9fe7d,a8391b\}} ($t{=}0.9476$),
+  \texttt{\{09e985,7ded40\}} ($t{=}0.5$);
+  test \texttt{run\_2026\_11\_15\_\{59f4a3,b99714\}} (Sonnet),
+  \texttt{\{4ff68b,0696a5\}} (Haiku);
+  20b \texttt{\{deab52,a628f7\}}; Qwen \texttt{\{4f9e3e,449424\}}
+  (targeted, random).}
+  \label{tab:vsh-all}
+  \small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular}{@{}llrrcr@{}}
+    \toprule
+    Run & Arm & Gold & First try & Gap, pp [95\% CI] & Made \\
+    \midrule
+    Sonnet dev, $t{=}0.95$ & T & 11/26 & 75/114 & $+$23.5 [3.1, 43.4] & 0 \\
+                           & R & 7/9   &        & $-$12.0 [$-$38.2, 21.6] & 1 \\
+    Sonnet dev, $t{=}0.5$  & T & 12/46 & 120/185 & $+$38.8 [23.3, 52.6] & 3 \\
+                           & R & 8/13  &         & $+$3.3 [$-$21.1, 38.3] & 1 \\
+    Haiku dev, $t{=}0.95$  & T & 6/31  & 60/130 & $+$26.8 [8.9, 43.2] & 11 \\
+                           & R & 7/19  &        & $+$9.3 [$-$15.0, 33.9] & 0 \\
+    Haiku dev, $t{=}0.5$   & T & 8/40  & 94/232 & $+$20.5 [2.7, 36.8] & 15 \\
+                           & R & 11/27 &        & $-$0.2 [$-$22.1, 23.8] & 1 \\
+    Sonnet test            & T & 5/20  & 83/127 & $+$40.4 [10.3, 60.7] & 2 \\
+                           & R & 5/8   &        & $+$2.9 [$-$36.0, 40.0] & 0 \\
+    Haiku test             & T & 11/24 & 73/135 & $+$8.2 [$-$13.2, 28.1] & 5 \\
+                           & R & 7/16  &        & $+$10.3 [$-$18.2, 38.8] & 4 \\
+    20b dev                & T & 23/106 & 97/247 & $+$17.6 [1.2, 33.2] & 31 \\
+                           & R & 20/69  &        & $+$10.3 [$-$5.7, 27.6] & 18 \\
+    Qwen dev               & T & 21/148 & 64/277 & $+$8.9 [$-$4.0, 21.7] & 16 \\
+                           & R & 25/92  &        & $-$4.1 [$-$16.9, 10.8] & 1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{The gap holds for targeted retry on later models.}
+We scored the Claude, gpt-oss-20b and Qwen runs the same way
+(Table~\ref{tab:vsh-all}).
+For targeted retry, recoveries match gold less often than first-try
+triples in all eight runs.
+The interval excludes zero in six of them: Sonnet and Haiku on dev at
+both thresholds, Sonnet on test ($+40.4$~pp [10.3, 60.7]) and
+gpt-oss-20b on dev ($+17.6$~pp [1.2, 33.2]).
+For random resampling the interval includes zero in all eight runs.
+So the shortfall belongs to the stated reason, not to retrying as such.
+Targeted retry also makes blank types more often than random
+resampling: 11 and 15 against 0 and 1 on Haiku dev, 16 against 1 on
+Qwen, 31 against 18 on gpt-oss-20b.
+None of the Claude targeted or random recoveries with a blank type
+matches gold.
+Told which constraint failed, the model often finds the cheapest way
+past it, and that way is often not the annotated relation.
 
 Retry raises the recovery count.
 It does not raise precision: in the targeted run a recovered triple
@@ -1932,6 +2011,9 @@ of the current evaluation.
     Differences of a few recoveries are within noise there, and two dev
     findings (the gold-match gap and the type-required counts) flip on
     test.
+    The gold-match gap does reappear on the Claude test run for Sonnet
+    (Table~\ref{tab:vsh-all}), so the gpt-oss flip may be noise from its
+    30~failures.
     The Claude test run (Section~\ref{sec:claude-test}) has more
     failures (152 and 181), but its F1 intervals are about 16~points
     wide.

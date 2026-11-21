@@ -204,6 +204,38 @@ class TestTally:
         assert counts[PSG]["recovered"] == 2
 
 
+class TestFormatRepair:
+    """A malformed first answer is re-asked; its triples are not recoveries."""
+
+    def _repaired(self) -> tuple[list[Candidate], list[dict[str, Any]]]:
+        psg2 = "psg:pubmed:2:0"
+        cands = [
+            _cand("71", 1, passage_id=psg2),  # format repair, accepted
+            _cand("72", 1, passage_id=psg2),  # format repair, failed: root of chain 72
+            _cand("73", 2, passage_id=psg2),  # retry of 72, accepted
+            _cand("74", 1),  # attempt 1 in a passage with no format repair
+        ]
+        passage_chain = {
+            "chain_id": f"chain:passage:{psg2}",
+            "passage_id": psg2,
+            "kind": "passage",
+            "root_cand_id": None,
+            "root_reason": "MALFORMED",
+            "accepted_cand_id": None,
+            "steps": [{"attempt_index": 1, "cand_id": None, "format_repair": True}],
+        }
+        retry_chain = {**_chain("72", "73"), "passage_id": psg2}
+        retry_chain["steps"] = [{"attempt_index": 2, "cand_id": f"cand:{'73':0>64}"}]
+        return cands, [passage_chain, retry_chain]
+
+    def test_counts_only_unrejected_repair_triples(self) -> None:
+        assert score_vsh._format_repair_accepted(*self._repaired()) == 1
+
+    def test_no_passage_chain_counts_zero(self) -> None:
+        cands, chains = _scenario()[:2]
+        assert score_vsh._format_repair_accepted(cands, chains) == 0
+
+
 class TestBootstrap:
     def test_point_and_gap(self) -> None:
         rows = [
