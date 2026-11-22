@@ -211,6 +211,14 @@ lets every number be rescored.
 \textbf{LLM triple extraction and checking.}
 \citet{zhu2024llmkg} find GPT-4 better suited as an inference assistant
 than as a few-shot extractor.
+In biomedicine, in-context LLMs trail fine-tuned BERT-size models on
+relation extraction~\citep{gutierrez2022thinking}, and a recent
+benchmark finds hallucinated and missing information in LLM
+outputs~\citep{chen2025benchmarking}.
+EDC~\citep{zhang2024edc} maps free-form triples onto a schema after
+extraction, and grammar-constrained decoding~\citep{geng2023gcd} forces
+a valid output structure; both repair the form of a triple without a
+second query.
 KARMA~\citep{lu2025karma} builds a biomedical graph with nine LLM
 agents, including a schema-keeping verifier, and reports 83.1\%
 correctness as judged by an LLM checker rather than against gold labels.
@@ -218,25 +226,39 @@ GraphEval~\citep{sansford2024grapheval} scores extracted triples with an
 off-the-shelf NLI model, the signal our detector uses;
 LUCID~\citep{zhu2026lucid} detects hallucinations in graph-based
 \emph{reasoning}.
-Both return a verdict; we study what happens when the verdict is sent
-back as a repair request.
+Wider hallucination work~\citep{ji2023survey} offers gold-free signals
+such as agreement across samples~\citep{manakul2023selfcheckgpt} and
+atomic-fact support~\citep{min2023factscore}.
+These methods return a verdict; we study what happens when the verdict
+is sent back as a repair request.
 
 \textbf{Self-correction with external feedback.}
-Self-Refine~\citep{madaan2023selfrefine} lets a model critique and
-revise its own output.
-\citet{huang2024selfcorrect} show that this intrinsic loop does not
+Self-Refine~\citep{madaan2023selfrefine} and
+Reflexion~\citep{shinn2023reflexion} let a model revise its output from
+verbal feedback, and Self-Debug~\citep{chen2024selfdebug} uses execution
+results.
+\citet{huang2024selfcorrect} show that the intrinsic loop does not
 reliably help on reasoning, and that some reported gains used oracle
 labels to decide when to stop.
-CRITIC~\citep{gou2024critic} grounds the critique in external tools.
+Surveys conclude that correction works mainly when the feedback comes
+from a reliable external source~\citep{pan2024automatically,kamoi2024when}.
+CRITIC~\citep{gou2024critic} grounds the critique in external tools, and
+LLM-Modulo~\citep{kambhampati2024llmmodulo} pairs the model with sound
+external verifiers in a generate--test loop; for planning,
+\citet{valmeekam2023selfcritique} find that detailed feedback adds
+little over a bare failure signal.
 VeriKG belongs to this family, but its feedback is one of eight fixed
 reason codes, each with its own retry prompt, so yield can be broken
 down by failure kind.
 
 \textbf{Repair versus resampling.}
-In code generation, \citet{verma2026resample} find blind resampling as
-strong as self-repair at lower token cost, with a content-free failure
-notice as a placebo; \citet{iscan2026falsification} find that concrete
-feedback beats a placebo but only ties resampling; and
+\citet{olausson2024selfrepair} find that once its cost is counted,
+self-repair for code gives modest and uneven gains over drawing more
+samples.
+\citet{verma2026resample} find blind resampling as strong as
+self-repair at lower token cost, with a content-free failure notice as
+a placebo; \citet{iscan2026falsification} find that concrete feedback
+beats a placebo but only ties resampling; and
 \citet{jha2026localization} find that resampling beats targeted repair.
 Our three arms follow this design.
 Our answer is less one-sided: the reason beats resampling on
@@ -248,8 +270,59 @@ but its extra recoveries are mostly not correct.
 schema validity to 100\% while content accuracy does not follow, and
 \citet{rajput2026cheap} show that metrics computed through a cheap
 verifier can stay flat while true error rises.
+Optimising an imperfect proxy can lower the true
+objective~\citep{skalse2022defining,gao2023scaling}; a retry prompt that
+names the failed constraint is a small instance of such pressure.
 We measure this gap for a retry loop that targets its verifier, against
 gold relations, across five extractors.
+
+% Cells summarise each paper's reported design (docs/LITERATURE.md §5-6).
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}llcccc@{}}
+    \toprule
+    Study & Task & Res. & Plac. & Typed & Ref. \\
+    \midrule
+    \citet{olausson2024selfrepair} & code & $\bullet$ & -- & -- & -- \\
+    \citet{verma2026resample} & code & $\bullet$ & $\bullet$ & -- & -- \\
+    \citet{iscan2026falsification} & code & $\bullet$ & $\bullet$ & -- & -- \\
+    \citet{jha2026localization} & code & $\bullet$ & $\bullet$ & -- & -- \\
+    \citet{lu2025karma} & KG & -- & -- & -- & -- \\
+    \textbf{VeriKG} & KG & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ \\
+    \bottomrule
+  \end{tabular}
+  \caption{Retry studies closest to ours ($\bullet$ = present).
+  \emph{Res.}: a budget-matched resampling control.
+  \emph{Plac.}: a same-format prompt without the failure content.
+  \emph{Typed}: feedback is a fixed reason code, so yield splits by
+  failure kind.
+  \emph{Ref.}: accepted outputs are scored against a reference the
+  checker never sees.
+  In the code studies the tests both give the feedback and define
+  success; KARMA's correctness is judged by an LLM checker.}
+  \label{tab:related}
+\end{table}
+
+\textbf{What this study adds.}
+To our knowledge this is the first matched-budget, placebo-controlled
+test of verifier feedback for knowledge-graph extraction
+(Table~\ref{tab:related}).
+Three design choices separate it from the code studies.
+First, the checker and the reference differ: the loop sees only the
+detector and the verifier, and BioRED gold scores what they accept, so
+the gap between passing and being right is measured, not assumed.
+This answers the fairness concern of \citet{huang2024selfcorrect} and
+\citet{kamoi2024when} by construction, and a CI test enforces it.
+Second, the feedback is typed, so the result can differ by reason,
+which it does (Appendix~\ref{sec:policy}).
+Third, it spans five extractors from a 4B open-weight model to two
+frontier models, and a response cache lets every number be rescored at
+no cost.
+The finding also differs: unlike in code, the reason matches or beats
+resampling at passing the checks on every extractor, yet the extra
+passes are mostly not correct.
 
 % =========================================================================
 \section{VeriKG}
@@ -288,15 +361,17 @@ A sweep on dev found no threshold above 0 that raises relation-typed
 F1 (Appendix~\ref{sec:detector-result}), so the main
 runs use $t{=}0$, where the detector scores every triple and rejects
 none.
-A second backend fine-tunes PubMedBERT on 16{,}440 distant-labelled
+A second backend fine-tunes PubMedBERT~\citep{gu2021pubmedbert} on
+16{,}440 distant-labelled
 pairs from BioRED \emph{train} only, with checkpoint and threshold
 ($t{=}0.9476$) chosen on 50 held-out train passages.
 
 \textbf{Schema verifier.}
 \label{sec:verifier}
 The verifier checks each triple against a constraint file
-(\texttt{biored.v1.yaml}) with domain and range rules for the ten
-relations; for example, \emph{treats} requires a Drug, Chemical or
+(\texttt{biored.v1.yaml}), a subset of SHACL~\citep{knublauch2017shacl}
+shape semantics written in YAML, with domain and range rules for the
+ten relations; for example, \emph{treats} requires a Drug, Chemical or
 Procedure subject and a Disease object.
 A blank type skips the type check for its own side, so a triple with
 both types blank is checked only for its relation name.
@@ -342,10 +417,11 @@ seeds, and allowed at most two test runs.
 Both are used: one for gpt-oss-120b and one for the two Claude models.
 
 \textbf{Extractors.}
-The main runs use \texttt{gpt-oss-120b} on Groq's free tier
-(temperature 0).
+The main runs use \texttt{gpt-oss-120b}~\citep{openai2025gptoss} on
+Groq's free tier (temperature 0).
 For replication we ran B0 and all three arms on dev with
-\texttt{gpt-oss-20b} on the same provider, Qwen3.5-4B on Ollama with
+\texttt{gpt-oss-20b} on the same provider,
+Qwen3.5-4B~\citep{qwen2026qwen35} on Ollama with
 thinking off, and two Claude models, Haiku~5.5 and Sonnet~5.5, whose
 runs put the fine-tuned detector inside the loop.
 Each extractor is its own set: we compare arms within an extractor and
@@ -367,7 +443,7 @@ accepts a gold mention inside the term as a whole phrase.
 Precision is over distinct entity pairs, recall over gold relations.
 We report retry calls and tokens, not money.
 Intervals are 95\% bootstrap intervals over passages (1{,}000
-resamples).
+resamples;~\citealp{bergkirkpatrick2012empirical}).
 The arms share their first-try output, so each failure is matched by
 content across arms; we compare recoveries with an exact McNemar test
 and costs with a paired bootstrap.
@@ -545,7 +621,8 @@ vs.\ 18 of 69), and rarely on Sonnet (at most 3).
 No Claude recovery with a blank type matches gold.
 One reading is that a model told which constraint failed takes the
 cheapest way past it, and that way is often not the annotated
-relation.
+relation: a small case of optimising a proxy at the expense of the
+true objective~\citep{skalse2022defining}.
 In a post-hoc dev re-run that rejects such repairs
 (Appendix~\ref{sec:guard}), the gap narrows (20b $+$12.3~pp, Haiku
 $+$21.2~pp) and both intervals include zero, but the point estimates stay positive
@@ -673,8 +750,9 @@ The reason is worth sending when it names the fix: an unknown
 predicate, together with the list of allowed ones.
 For small models these failures dominate (115 of gpt-oss-20b's 160, 331
 of Qwen's 408 root failures), and the model mostly needs the relation
-vocabulary, which constrained decoding or synonym mapping could supply
-before the loop runs.
+vocabulary, which constrained decoding~\citep{geng2023gcd} or
+canonicalisation~\citep{zhang2024edc} could supply before the loop
+runs.
 When the triple itself must change, resampling recovers more.
 A cheap fix to the loophole is to require entity types; this would
 also reject the 32.7\% of first-try accepted triples that lack one.
@@ -685,6 +763,64 @@ of 321 triples and dropping them costs 0.4 recall points, so there is
 little for any arm to win.
 The cross-model runs enlarge the failure pool, and they make the
 targeted lead visible; they also make the correctness gap visible.
+
+% =========================================================================
+\section{Future Work}
+\label{sec:future}
+
+Each item below needs a new held-out split, since both test touches of
+this study are used.
+
+\textbf{Check types against the text, not the model.}
+Requiring a type closes the blank-type loophole but would also reject
+the third of first-try accepted triples that lack one
+(Section~\ref{sec:discussion}).
+A better check takes each entity's type from an external annotator
+such as PubTator~3.0~\citep{wei2024pubtator3} and ignores the type the
+model states, so neither blanking nor relabelling can pass.
+
+\textbf{Retry for recall.}
+The loop only revisits triples that were stated and rejected, yet most
+missed relations were never stated (Section~\ref{sec:res-recall}).
+A recall-directed prompt would ask about entity pairs that the
+extractor names in a passage but links by no triple, scored with the
+same three arms.
+
+\textbf{Fix the form first.}
+Unknown relation names dominate the small models' failures.
+Constrained decoding~\citep{geng2023gcd} or post-hoc
+canonicalisation~\citep{zhang2024edc} could remove it without a second
+call; a post-hoc dev check with a fixed synonym map recovers part of
+the retry gain (Appendix~\ref{sec:relmap}).
+
+\textbf{Accept on agreement, not only on the checks.}
+Agreement across samples is a gold-free signal of
+support~\citep{wang2023selfconsistency,manakul2023selfcheckgpt}.
+A repair that passes the checks but is not reproduced by independent
+samples could be routed to review instead of the graph; a post-hoc dev
+check finds this works for some extractors only
+(Appendix~\ref{sec:agreement}).
+
+\textbf{Separate the reason from the hint.}
+A reason-only arm and a targeted arm without the withdraw option would
+show which part of the prompt drives the extra passes.
+
+\textbf{Score against people.}
+Exact matching undercounts generative extraction~\citep{wadhwa2023revisiting}.
+A curator study of accepted repairs, with double annotation, would test
+the triage reading of the loop and measure how many unmatched repairs
+are true but unannotated.
+
+\textbf{More corpora.}
+BioREx~\citep{lai2023biorex} unifies several biomedical relation sets
+with different schemas, which would test whether the reason effect and
+the correctness gap depend on BioRED's ten relations.
+
+\textbf{Do not train on accepted repairs.}
+Verifier-accepted repairs are a tempting source of training data.
+Our gap suggests that tuning on them would optimise the checker, not
+the graph~\citep{gao2023scaling}, unless they are filtered by gold or a
+curator first.
 
 % =========================================================================
 \section{Conclusion}
@@ -703,8 +839,7 @@ The recall that matters is lost before the loop begins.
 The next steps follow directly: a verifier with no blank-type
 loophole (a post-hoc dev guard narrows the gap but leaves F1 unchanged;
 Appendix~\ref{sec:guard}), a detector good enough to gate, and an
-extractor that states more triples, each evaluated on a new held-out
-split, since both test touches of this study are used.
+extractor that states more triples (Section~\ref{sec:future}).
 
 % =========================================================================
 \section*{Limitations}
@@ -727,7 +862,9 @@ response cache, and Qwen and gpt-oss differ in their thinking setting.
 \textbf{Reference, not truth.}
 Gold match uses string matchers without synonyms, against BioRED's
 annotation; a repair with no gold match may be a true, unannotated
-fact.
+fact, since exact matching undercounts generative
+extraction~\citep{wadhwa2023revisiting} and incomplete annotation
+yields false negatives~\citep{tan2022redocred}.
 We have no double-annotated hallucination set.
 The exact matcher undercounts and the contains matcher is lenient, so
 we report both where it matters.
@@ -2038,6 +2175,154 @@ Some guarded recoveries still carry a blank type (23 of 78 targeted on
 Each inherited it from a root triple that was already untyped, which
 the rule allows; requiring a type everywhere would also reject the
 first-try triples that lack one.
+
+% -------------------------------------------------------------------------
+\subsection{Agreement with Independent Samples (Post Hoc)}
+\label{sec:agreement}
+
+% Source: runs/agreement_{oss120b,oss20b,haiku,sonnet,haiku_t05,sonnet_t05}_dev.json
+% (scripts/score_agreement.py). No new LLM calls: samples are read from the
+% response cache. Qwen is absent: its raw responses stayed on the Kaggle kernel.
+This analysis was also designed after we saw the results, uses the dev
+split only, and makes no new model call.
+It asks whether the gold-free signal in Section~\ref{sec:future},
+agreement across samples, separates correct repairs from wrong ones.
+The random arm re-asks the full extraction request at $T{=}0.7$ for
+every rejected triple, without feedback.
+Each such answer in the response cache is an independent sample of the
+extractor's output for that passage.
+A targeted repair \emph{agrees} when its entity pair (exact normaliser,
+either order) is stated in at least one random-arm sample of the same
+passage.
+Agreement never reads gold.
+For each dev run group with all three arms we compare the exact
+gold-match rate of agreeing and non-agreeing targeted repairs.
+Qwen is left out because its raw responses were not kept outside the
+Kaggle kernel.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Targeted repairs split by agreement with random-arm samples
+  (post hoc, dev only).
+  Agree: repairs whose pair a random sample also states.
+  G$|$A, G$|\neg$A: gold-matching repairs among those that agree and
+  among those that do not.
+  Diff: difference of the two rates in points, 95\% passage bootstrap.
+  Kept: share of gold-matching repairs that agree, so that
+  accepting only on agreement would keep them.
+  Source: \texttt{runs/agreement\_*\_dev.json}, from the dev targeted
+  and random runs of Table~\ref{tab:vsh-all} and, for 120b,
+  \texttt{run\_2026\_09\_21\_46af21} and \texttt{run\_2026\_09\_23\_8ef2d8}.}
+  \label{tab:agreement}
+  \small
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    Extractor & Agree & G$|$A & G$|\neg$A & Diff [95\% CI] & Kept \\
+    \midrule
+    120b              & 14/20 & 2/14 & 1/6  & $-$2.4 [$-$45, 22] & 2/3 \\
+    20b               & 82/106 & 19/82 & 4/24 & $+$6.5 [$-$16, 29] & 19/23 \\
+    Haiku $t{=}.95$ & 14/31 & 5/14 & 1/17 & $+$29.8 [1, 65] & 5/6 \\
+    Sonnet $t{=}.95$ & 8/26  & 7/8  & 4/18 & $+$65.3 [33, 92] & 7/11 \\
+    Haiku $t{=}.5$ & 14/40 & 1/14 & 7/26 & $-$19.8 [$-$44, 4] & 1/8 \\
+    Sonnet $t{=}.5$ & 9/46  & 7/9  & 5/37 & $+$64.3 [29, 91] & 7/12 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Agreement helps on some extractors and not others.}
+On Haiku and Sonnet at $t{=}0.9476$ and on Sonnet at $t{=}0.5$,
+agreeing targeted repairs match gold far more often than the others,
+and the interval excludes zero (Table~\ref{tab:agreement}).
+On both gpt-oss models there is no separation.
+Most of their repairs agree (82 of 106 on 20b), so the wrong pair a
+targeted retry settles on is usually one that the model also states
+when it is simply asked again.
+Agreement cannot catch an error that the model makes consistently.
+On Haiku at $t{=}0.5$ the estimate points the other way.
+Accepting only on agreement would also discard correct repairs: it
+keeps 5 of 6 on Haiku at $t{=}0.9476$ but only 7 of 11 and 7 of 12 on
+Sonnet.
+These are six post-hoc comparisons on 20 to 106 repairs each, without
+a correction for multiplicity, on the pair alone and not the relation.
+They suggest that agreement is worth testing as a review trigger for
+some extractors.
+They do not show that it is a reliable acceptance rule.
+
+% -------------------------------------------------------------------------
+\subsection{Relation-Name Mapping Before Retry (Post Hoc)}
+\label{sec:relmap}
+
+% Source: runs/relmap_{oss120b,oss20b,qwen4b,haiku,sonnet,haiku_t05,sonnet_t05}_dev.json
+% (scripts/score_relmap.py), from the dev targeted runs. No LLM or NLI call.
+This analysis was also designed after we saw the results, uses the dev
+split only, and makes no new model call.
+It asks how much of the ``fix the form first'' item in
+Section~\ref{sec:future} a fixed, rule-based canonicaliser recovers.
+The map folds case and whitespace, drops a leading auxiliary
+(\emph{is}, \emph{was}, \ldots), and looks the phrase up in a table of
+84 verb forms with an unambiguous direction (e.g.\
+\emph{induces}, \emph{upregulates} $\to$ \texttt{increases};
+\emph{attenuates}, \emph{reduces} $\to$ \texttt{decreases};
+\emph{suppresses}, \emph{blocks} $\to$ \texttt{inhibits}).
+Verbs without a clear schema relation (\emph{improves},
+\emph{regulates}, \emph{reverses}, \emph{affects}) and negations stay
+unmapped.
+The table never reads gold, but it was written after we read the dev
+predicate strings, so it is likely tuned to them.
+We start from the first-try triples that pass both checks (the
+\emph{checked} graph, no retry).
+A first-try triple that SHACL rejected only for
+\texttt{RELATION\_UNKNOWN} and that passed NLI gets its predicate mapped
+and is judged again by the same constraint file; if it passes, it
+joins the graph.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Rule-based relation-name mapping on first-try triples
+  rejected for \texttt{RELATION\_UNKNOWN} (post hoc, dev only).
+  Unk.: such triples. Map.: the map knows the predicate. Pass (G):
+  the mapped triple passes SHACL, and how many of those match gold.
+  F1: exact pair F1 of the checked graph and of the checked graph plus
+  mapped triples; CI: 95\% passage bootstrap interval of the F1
+  difference, shared draws.
+  Retry: F1 of the targeted retry run the triples come from.
+  Source: \texttt{runs/relmap\_*\_dev.json}.}
+  \label{tab:relmap}
+  \small
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}lrrrcrr@{}}
+    \toprule
+    Extr. & Unk. & Map. & Pass (G) & F1 & CI & Retry \\
+    \midrule
+    120b & 17  & 9  & 9 (2)   & 16.1$\to$16.4 & [$-$0.1, 0.8] & 16.4 \\
+    20b  & 115 & 26 & 19 (5)  & 14.1$\to$14.7 & [0.0, 1.2]     & 16.2 \\
+    Qwen & 331 & 99 & 47 (13) & 6.1$\to$7.6   & [0.1, 3.8]     & 8.9 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{A fixed map recovers part of what retry gains, without a second
+call.}
+On Qwen, where unknown names are half of all first-try triples, the map
+raises F1 by 1.5 points (Table~\ref{tab:relmap}); targeted retry raises
+it by 2.8 and the feedback-free random arm by 3.0.
+On the gpt-oss models the gain is under one point and the interval
+touches zero.
+Most unknown names are not mapped (89 of 115 on 20b, 232 of 331 on
+Qwen): they are vague (\emph{improves}, \emph{produces}), negated, or
+whole clauses.
+Mapping also exposes a second error: 7 of 26 mapped 20b triples and 52
+of 99 mapped Qwen triples then fail the range check: the name is now valid, but the
+object's type does not fit it.
+The mapped triples that pass match gold more often than Qwen's
+checked graph (13 of 47, against 19\% precision) but less often than
+20b's (5 of 19, against 40\%).
+The Claude models rarely invent names (0 to 4 per run), so the map
+changes their F1 by at most 0.1.
+Whether retry still adds anything after a stronger canonicaliser,
+such as constrained decoding~\citep{geng2023gcd} or
+EDC~\citep{zhang2024edc}, remains open.
 
 % -------------------------------------------------------------------------
 \subsection{Per-Reason Policy}

@@ -230,6 +230,68 @@ articles into a KG while keeping to a domain schema. Reports 83.1%
 
 ---
 
+## 6. Related work, positioning and future work (paper, ACL version)
+
+Added 2026-11-22. Titles and authors checked against export.arxiv.org;
+venues, volumes and pages against Semantic Scholar, Crossref (by DOI) and the
+ACL Anthology on that date. Bib keys are those in `paper/references.bib`.
+
+### 6.1 LLM extraction in biomedicine
+
+| Key | Source | Supports |
+|---|---|---|
+| `gutierrez2022thinking` | Jiménez Gutiérrez et al., Findings of EMNLP 2022, 4497–4512 (arXiv:2203.08410) | GPT-3 in-context learning underperforms fine-tuned BERT-size models on biomedical NER and RE. Why extraction quality is a known problem. |
+| `chen2025benchmarking` | Chen et al., *Nature Communications* 16:3280 (2025), doi:10.1038/s41467-025-56989-2 | Fine-tuning beats zero/few-shot LLMs on most BioNLP tasks; LLM outputs show hallucination and missing information. Recall loss is not new to us. |
+| `wadhwa2023revisiting` | Wadhwa, Amir & Wallace, ACL 2023, 15566–15589 | Exact-match scoring underestimates generative RE; human evaluation needed. Supports the "Reference, not truth" limitation and the curator-study future item. |
+| `zhang2024edc` | Zhang & Soh, EMNLP 2024 (2024.emnlp-main.548) | Extract → define → canonicalize, post-hoc, for KG construction. Alternative fix for `RELATION_UNKNOWN`. |
+| `geng2023gcd` | Geng et al., EMNLP 2023, 10932–10952, doi:10.18653/v1/2023.emnlp-main.674 | Grammar-constrained decoding guarantees output structure and helps IE without finetuning. Alternative to retry for structural reasons. |
+| `lai2023biorex` | Lai et al., *J. Biomed. Inform.* 146:104487 (2023) | Unifies heterogeneous biomedical RE datasets. More-corpora future item. |
+| `wei2024pubtator3` | Wei et al., *NAR* 52(W1):W540–W546 (2024) | Entity annotation service. Future item: check entity types against an external normalizer, not the model's own stated type. |
+| `tan2022redocred` | Tan et al., EMNLP 2022, 8472–8487 | Incomplete annotation produces false negatives in RE gold. Supports "Reference, not truth". |
+| `gu2021pubmedbert` | Gu et al., *ACM HEALTH* 3(1):1–23 (2021) | PubMedBERT, the base of our fine-tuned detector. |
+
+### 6.2 Hallucination detection
+
+| Key | Source | Supports |
+|---|---|---|
+| `ji2023survey` | Ji et al., *ACM Computing Surveys* 55(12) (2023) | Hallucination as unsupported content; background. |
+| `manakul2023selfcheckgpt` | Manakul, Liusie & Gales, EMNLP 2023 | Sample agreement as a gold-free hallucination signal. Future acceptance signal. |
+| `min2023factscore` | Min et al., EMNLP 2023 | Atomic-fact precision against a source. Analogue of our per-triple support check. |
+| `wang2023selfconsistency` | Wang et al., ICLR 2023 | Agreement across samples. Future gold-free acceptance signal. |
+
+### 6.3 Self-correction and verifier-in-the-loop
+
+| Key | Source | Supports |
+|---|---|---|
+| `shinn2023reflexion` | Shinn et al., NeurIPS 2023 | Verbal feedback loops; the family of retry methods we test. |
+| `chen2024selfdebug` | Chen et al., ICLR 2024 | Self-debugging with execution feedback; code-repair lineage. |
+| `olausson2024selfrepair` | Olausson et al., ICLR 2024 | Once repair cost is counted, gains are modest, vary and are sometimes absent; repair is bottlenecked by feedback quality. Motivates matched budgets and cost reporting. |
+| `pan2024automatically` | Pan et al., *TACL* 12:484–506 (2024) | Survey of automated correction with external feedback. |
+| `kamoi2024when` | Kamoi et al., *TACL* 12:1417–1440 (2024) | Self-correction works with reliable external feedback; gives a checklist for fair experiments. Our gold-blind loop + CI lint answers it. |
+| `kambhampati2024llmmodulo` | Kambhampati et al., ICML 2024 (PMLR 235) | LLM-Modulo: LLM paired with external model-based verifiers in a generate–test loop. Our loop is an instance. |
+| `valmeekam2023selfcritique` | Valmeekam, Marquez & Kambhampati, arXiv:2310.08118 | Self-critique hurts vs external sound verifiers; binary vs detailed feedback had minimal impact. Contrast: our reason feedback beats resampling on checker pass. |
+
+### 6.4 Gaming the checker
+
+| Key | Source | Supports |
+|---|---|---|
+| `skalse2022defining` | Skalse et al., NeurIPS 2022 | Optimizing an imperfect proxy can lower the true objective. Frame for the blank-type loophole. |
+| `gao2023scaling` | Gao, Schulman & Hilton, ICML 2023 (PMLR 202) | Proxy reward overoptimization. Future item: do not train on verifier-accepted repairs without gold or human filtering. |
+
+### 6.5 Method and setup citations
+
+| Key | Source | Supports |
+|---|---|---|
+| `knublauch2017shacl` | W3C Recommendation, 20 July 2017 | SHACL; our verifier implements a subset of it in YAML. |
+| `bergkirkpatrick2012empirical` | Berg-Kirkpatrick, Burkett & Klein, EMNLP-CoNLL 2012, 995–1005 | Paired bootstrap for NLP significance. |
+| `openai2025gptoss` | OpenAI, arXiv:2508.10925 | gpt-oss-120b / 20b model card. |
+| `qwen2026qwen35` | Qwen Team, qwen.ai blog (Feb 2026), BibTeX from the HF `Qwen/Qwen3.5-4B` card | Qwen3.5 extractor. |
+
+No primary citation was found for Claude Haiku 5.5 / Sonnet 5.5; the paper
+names them without a citation rather than invent one.
+
+---
+
 ## ⚠️ Claims we make that are NOT yet sourced
 
 Be honest about these at review. An evaluator who asks for the citation and
