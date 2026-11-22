@@ -63,7 +63,7 @@ from verikg.common.reasons import REASON_EMITTER, ReasonCode, retry_prompt_path
 from verikg.common.schemas import Candidate, Passage, Verdict
 from verikg.extract.agent import ExtractionAgent, ExtractionResult
 from verikg.extract.prompt import PromptTemplate, load_prompt
-from verikg.retry.judges import Detector, Verifier, triple_fingerprint
+from verikg.retry.judges import Detector, Verifier, make_verdict_id, triple_fingerprint
 
 __all__ = [
     "MAX_BUDGET",
@@ -186,6 +186,12 @@ class RetryConfig:
     on_exhaustion: Literal["discard", "human_review"] = "discard"
     max_retry_calls: int | None = None
     prompt_version: str = "v1"
+    #: Reject a repair that leaves blank an entity type the chain's root triple
+    #: had (``verify.type_guard.v1``, ENTITY_TYPE_INVALID). Off by default, so
+    #: every earlier run keeps its config hash and its meaning. A post-hoc fix
+    #: for the blank-type loophole: the verifier skips the type check on a side
+    #: whose type is null, and repairs used that to pass.
+    forbid_type_drop: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "arm", Arm(self.arm))
@@ -231,7 +237,7 @@ class RetryConfig:
         known = {
             "arm", "budget", "reason_budget", "resample_temperature", "seed_base", "no_change",
             "oscillation_state", "abstain_is_fail", "escalate_on_exhaustion", "max_retry_calls",
-            "prompt_version", "enabled", "targeted",
+            "prompt_version", "forbid_type_drop", "enabled", "targeted",
         }  # fmt: skip
         unknown = set(cfg) - known
         if unknown:
@@ -255,6 +261,7 @@ class RetryConfig:
             on_exhaustion=cfg.get("escalate_on_exhaustion", defaults.on_exhaustion),
             max_retry_calls=None if max_calls is None else int(max_calls),
             prompt_version=str(cfg.get("prompt_version", defaults.prompt_version)),
+            forbid_type_drop=bool(cfg.get("forbid_type_drop", defaults.forbid_type_drop)),
         )
 
 
@@ -395,6 +402,39 @@ class _PassageState:
     accepted_keys: set[tuple[str, ...]] = field(default_factory=set)
 
 
+TYPE_GUARD_ID: Final[str] = "verify.type_guard.v1"
+
+
+def _is_blank_type(type_: str | None) -> bool:
+    return not (type_ or "").strip()
+
+
+def _type_guard_verdict(cand: Candidate, root: Candidate, *, now: datetime) -> Verdict | None:
+    """A fail verdict when ``cand`` blanks a type that ``root`` had; ``None`` otherwise.
+
+    The same test as ``n_type_dropped`` in ``scripts/score_vsh.py``.
+    """
+    for side, new, old in (
+        ("subject", cand.subject.type, root.subject.type),
+        ("object", cand.object.type, root.object.type),
+    ):
+        if _is_blank_type(new) and not _is_blank_type(old):
+            return Verdict(
+                verdict_id=make_verdict_id(cand.cand_id, TYPE_GUARD_ID),
+                cand_id=cand.cand_id,
+                verifier_id=TYPE_GUARD_ID,
+                decision="fail",
+                score=0.0,
+                reason_code=ReasonCode.ENTITY_TYPE_INVALID,
+                detail=(
+                    f"The {side} type is blank, but the rejected triple typed it as '{old}'. "
+                    "Give the entity a type the schema allows; do not leave it blank."
+                ),
+                ts=now,
+            )
+    return None
+
+
 class RetryController:
     """One controller, three arms. Stateless per passage except the global call counter."""
 
@@ -461,11 +501,15 @@ class RetryController:
         )
 
     # ------------------------------------------------------------------ #
-    def _emit_and_judge(self, st: _PassageState, cand: Candidate) -> Verdict | Literal[False] | None:
+    def _emit_and_judge(
+        self, st: _PassageState, cand: Candidate, root: Candidate | None = None
+    ) -> Verdict | Literal[False] | None:
         """Record ``cand`` and its verdicts. ``False`` = accepted; else the first failing verdict.
 
         A failure with no reason code (or an abstention under ``abstain_is_fail``)
         is returned as ``None``: rejected, but nothing to condition a retry on.
+        ``root`` is the chain's root triple when ``cand`` is a repair; with
+        ``forbid_type_drop`` it adds the type-guard verdict.
         """
         st.candidates.append(cand)
         st.emitted.add(cand.cand_id)
@@ -481,6 +525,10 @@ class RetryController:
                         f"{REASON_EMITTER[code]} (ADR-007)"
                     )
                 verdicts.append(verdict)
+        if self._config.forbid_type_drop and root is not None:
+            guard = _type_guard_verdict(cand, root, now=st.now())
+            if guard is not None:
+                verdicts.append(guard)
         st.verdicts.extend(verdicts)
         for verdict in verdicts:
             if verdict.decision == "fail" or (verdict.decision == "abstain" and self._config.abstain_is_fail):
@@ -604,7 +652,7 @@ class RetryController:
             step.outcome = "candidate"
             step.cand_id = successor.cand_id
             step.anchored = surface_key(successor) == surface_key(shown)
-            new_failure = self._emit_and_judge(st, successor)
+            new_failure = self._emit_and_judge(st, successor, root)
             if new_failure is False:
                 step.decision = "pass"
                 chain.accepted_cand_id = successor.cand_id

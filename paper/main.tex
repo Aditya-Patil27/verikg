@@ -546,6 +546,10 @@ No Claude recovery with a blank type matches gold.
 One reading is that a model told which constraint failed takes the
 cheapest way past it, and that way is often not the annotated
 relation.
+In a post-hoc dev re-run that rejects such repairs
+(Appendix~\ref{sec:guard}), the gap narrows (20b $+$12.3~pp, Haiku
+$+$21.2~pp) and both intervals include zero, but the point estimates stay positive
+and F1 is unchanged.
 Appendix~\ref{app:example} traces one failure through all three arms.
 
 \subsection{The graph does not improve}
@@ -697,9 +701,10 @@ pass through an unchecked blank type, graph F1 does not rise measurably, and a
 learned detector in the loop lowers it.
 The recall that matters is lost before the loop begins.
 The next steps follow directly: a verifier with no blank-type
-loophole, a detector good enough to gate, and an extractor that states
-more triples, each evaluated on a new held-out split, since both test
-touches of this study are used.
+loophole (a post-hoc dev guard narrows the gap but leaves F1 unchanged;
+Appendix~\ref{sec:guard}), a detector good enough to gate, and an
+extractor that states more triples, each evaluated on a new held-out
+split, since both test touches of this study are used.
 
 % =========================================================================
 \section*{Limitations}
@@ -1945,6 +1950,94 @@ It does not raise precision: in the targeted run a recovered triple
 matches gold well under half as often as a first-try triple.
 A count of recoveries therefore overstates what retry adds to the
 graph.
+
+% -------------------------------------------------------------------------
+\subsection{Closing the Blank-Type Loophole (Post Hoc)}
+\label{sec:guard}
+
+% Sources: eval_pair_match.json and vsh.json of the original dev runs
+% run_2026_11_15_{deab52,a628f7} (20b), run_2026_11_13_{c9fe7d,a8391b}
+% (Haiku, t=0.9476) and of the guarded re-runs run_2026_11_22_{37a70b,b1b924}
+% (20b) and run_2026_11_22_{fe0666,28ef0d} (Haiku). Each guarded config
+% equals its original except retry.forbid_type_drop=true.
+This experiment was designed after we saw the results above, and it uses
+the dev split only.
+We added one rule to the retry controller
+(\texttt{retry.forbid\_type\_drop}, off in every other run).
+A repair is rejected if it leaves an entity type blank where the
+chain's root triple had one.
+The rule emits an \texttt{ENTITY\_TYPE\_INVALID} verdict
+(\texttt{verify.type\_guard.v1}), so a targeted retry is told which type
+it dropped and the chain continues within the same budget.
+First-try triples are untouched, so B0 and the first-try column do not
+change.
+We re-ran the targeted and random arms on dev for gpt-oss-20b and for
+Haiku at $t{=}0.9476$.
+Every configuration equals its original except for this flag.
+Answers already in the response cache were replayed, so only the calls
+after a rejected repair were new: 31 and 20 for 20b, 13 and 0 for Haiku.
+
+\begin{table*}[!htbp]
+  \centering
+  \caption{Retry with the type-drop guard (post hoc, dev only), against
+  the same arm without it (Table~\ref{tab:vsh-all}).
+  Rec.: recoveries.
+  Made: recoveries that blank a type the root triple had.
+  Gold: recoveries that match a gold pair.
+  Gap: first-try minus recovered gold match, in percentage points,
+  95\% bootstrap interval over passages; the first-try rate is 97/247
+  for 20b and 60/130 for Haiku in every row.
+  P, F1: exact pair precision and F1 of the whole run, in \%.
+  Source: \texttt{run\_2026\_11\_15\_\{deab52,a628f7\}},
+  \texttt{run\_2026\_11\_13\_\{c9fe7d,a8391b\}} (without the guard),
+  \texttt{run\_2026\_11\_22\_\{37a70b,b1b924,fe0666,28ef0d\}} (with it).}
+  \label{tab:guard}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lllrrrcrr@{}}
+    \toprule
+    Model & Arm & Guard & Rec. & Made & Gold & Gap, pp [95\% CI] & P & F1 \\
+    \midrule
+    gpt-oss-20b & T & no  & 106 & 31 & 23 & $+$17.6 [1.2, 33.2]       & 34.2 & 16.2 \\
+                &   & yes &  78 &  0 & 21 & $+$12.3 [$-$5.6, 30.1]    & 36.5 & 16.2 \\
+                & R & no  &  69 & 18 & 20 & $+$10.3 [$-$5.7, 27.6]    & 36.7 & 15.9 \\
+                &   & yes &  54 &  0 & 19 & $+$4.1 [$-$11.8, 21.3]    & 38.2 & 15.9 \\
+    Haiku 5.5   & T & no  &  31 & 11 &  6 & $+$26.8 [8.9, 43.2]       & 41.2 & 10.0 \\
+                &   & yes &  24 &  0 &  6 & $+$21.2 [$-$1.0, 40.0]    & 43.1 & 10.0 \\
+                & R & no  &  19 &  0 &  7 & $+$9.3 [$-$15.0, 33.9]    & 45.3 & 10.1 \\
+                &   & yes &  19 &  0 &  7 & $+$9.3 [$-$15.0, 33.9]    & 45.3 & 10.1 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\textbf{The guard closes the loophole and removes mostly wrong repairs.}
+With the guard, no recovery blanks a type its root had, in either arm
+(Table~\ref{tab:guard}).
+Targeted recoveries fall from 106 to 78 on 20b and from 31 to 24 on
+Haiku.
+Gold-matching recoveries fall only from 23 to 21 and stay at 6, so the
+repairs that the guard removes almost never match gold.
+Precision of the whole graph rises by about two points
+(34.2 to 36.5 on 20b, 41.2 to 43.1 on Haiku), but recall falls by
+two gold relations on 20b, and F1 does not change (16.2 on 20b and
+10.0 on Haiku, with and without the guard).
+The Haiku random arm is identical to its original, because none of its
+repairs had dropped a type.
+
+\textbf{The gap shrinks but does not close.}
+Targeted recoveries still match gold less often than first-try triples:
+by 12.3~points on 20b and 21.2 on Haiku, down from 17.6 and 26.8.
+Both intervals now include zero, so on these two dev runs the
+loophole explains part of the significant gaps reported in
+Section~\ref{sec:res-correct}, but not all of them.
+With 78 and 24 recoveries, the intervals are wide, and the guard was
+chosen after the gap was seen.
+A confirmatory test needs a new held-out split.
+Some guarded recoveries still carry a blank type (23 of 78 targeted on
+20b, 4 of 24 on Haiku).
+Each inherited it from a root triple that was already untyped, which
+the rule allows; requiring a type everywhere would also reject the
+first-try triples that lack one.
 
 % -------------------------------------------------------------------------
 \subsection{Per-Reason Policy}

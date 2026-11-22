@@ -664,3 +664,72 @@ def test_termination_fuzz_over_500_passages(arm: Arm) -> None:
         outcomes.append(process(controller, p))
     check_invariants(outcomes, 3)
     assert controller.retry_calls <= 3 * sum(len(o.chains) for o in outcomes)
+
+
+# --------------------------------------------------------------------------- #
+# type-drop guard (post-hoc fix for the blank-type loophole)
+# --------------------------------------------------------------------------- #
+def _blank_object(predicate: str) -> dict[str, object]:
+    t = triple(predicate)
+    t["object"] = {"surface": "headache", "type": None}
+    return t
+
+
+def _type_drop_responder(req: LLMRequest) -> str:
+    """Attempt 0 says 'cures' (rejected); every retry says 'treats' with the object type blanked.
+
+    A random-arm resample re-sends the extraction prompt at a temperature above 0.
+    """
+    first_try = not is_retry(req) and req.temperature == 0
+    return answer(triple("cures")) if first_try else answer(_blank_object("treats"))
+
+
+def test_type_drop_passes_without_the_guard() -> None:
+    out = process(make_controller(_type_drop_responder, verifiers=[RuleVerifier(["cures"])]))
+    (chain,) = out.chains
+    assert chain.termination is Termination.ACCEPTED
+    accepted = next(c for c in out.candidates if c.cand_id == chain.accepted_cand_id)
+    assert accepted.object.type is None
+
+
+def test_guard_rejects_a_repair_that_blanks_a_root_type() -> None:
+    rec = Recorder(_type_drop_responder)
+    out = process(make_controller(rec, verifiers=[RuleVerifier(["cures"])], forbid_type_drop=True))
+    (chain,) = out.chains
+    assert chain.termination is not Termination.ACCEPTED
+    assert chain.accepted_cand_id is None
+    guard = [v for v in out.verdicts if v.verifier_id == "verify.type_guard.v1"]
+    assert guard and all(v.decision == "fail" for v in guard)
+    assert guard[0].reason_code is ReasonCode.ENTITY_TYPE_INVALID
+    assert "object type is blank" in (guard[0].detail or "")
+    assert "'Disease'" in (guard[0].detail or "")
+    # the next targeted retry is told why
+    assert "object type is blank" in rec.requests[2].prompt_text
+
+
+def test_guard_lets_a_typed_repair_through_and_skips_first_try() -> None:
+    def respond(req: LLMRequest) -> str:
+        if not is_retry(req):
+            return answer(triple("cures"), _blank_object("treats"))  # first try may be blank
+        return answer(triple("treats", obj="headache relief"))
+
+    out = process(make_controller(respond, verifiers=[RuleVerifier(["cures"])], forbid_type_drop=True))
+    assert not any(v.verifier_id == "verify.type_guard.v1" for v in out.verdicts)
+    (chain,) = out.chains
+    assert chain.termination is Termination.ACCEPTED
+
+
+def test_guard_applies_to_every_arm() -> None:
+    for arm in (Arm.RANDOM, Arm.PLACEBO):
+        out = process(
+            make_controller(
+                _type_drop_responder, arm=arm, verifiers=[RuleVerifier(["cures"])], forbid_type_drop=True
+            )
+        )
+        assert all(ch.accepted_cand_id is None for ch in out.chains), arm
+        assert any(v.verifier_id == "verify.type_guard.v1" for v in out.verdicts), arm
+
+
+def test_from_mapping_reads_forbid_type_drop() -> None:
+    assert RetryConfig.from_mapping({"forbid_type_drop": True}).forbid_type_drop is True
+    assert RetryConfig.from_mapping({}).forbid_type_drop is False

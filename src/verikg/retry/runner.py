@@ -122,6 +122,7 @@ def run_retry(
             "escalate_on_exhaustion": cfg.on_exhaustion,
             "max_retry_calls": cfg.max_retry_calls,
             "prompt_version": cfg.prompt_version,
+            "forbid_type_drop": cfg.forbid_type_drop,
         },
         **n,
         "per_reason": per_reason,
