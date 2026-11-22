@@ -914,6 +914,367 @@ def render_fig7_claude_f1(claude: dict[str, dict[str, Any]], out_path: Path) -> 
     print(f"Generated {out_path} from {', '.join(run_ids)}")
 
 
+# ---- Figure 8: recovered is not correct, across five extractors ------------ #
+# The paper's headline figure. Panel (a): share of first-try failures each arm
+# gets accepted (paired.v1 totals). Panel (b): gold match of the accepted
+# repairs against first-try accepted triples (vsh.v1, exact matcher, passage
+# bootstrap CI). Run ids are pinned; each run's arm is checked before plotting.
+_HEADLINE_RUNS: tuple[tuple[str, str, str, tuple[str, str, str]], ...] = (
+    (
+        "gpt-oss-120b",
+        "zero-shot det., t = 0",
+        "paired.json",
+        ("run_2026_09_21_46af21", "run_2026_09_23_8ef2d8", "run_2026_09_23_3ba913"),
+    ),
+    (
+        "gpt-oss-20b",
+        "zero-shot det., t = 0",
+        "paired_oss20b_dev.json",
+        ("run_2026_11_15_deab52", "run_2026_11_15_a628f7", "run_2026_11_15_ddff7e"),
+    ),
+    (
+        "Qwen3.5-4B",
+        "thinking off, t = 0",
+        "paired_qwen4b_dev.json",
+        ("run_2026_11_15_4f9e3e", "run_2026_11_15_449424", "run_2026_11_15_2a20a6"),
+    ),
+    (
+        "Claude Haiku 5.5",
+        "fine-tuned det., t = 0.95",
+        "paired_claude_dev.json",
+        ("run_2026_11_13_c9fe7d", "run_2026_11_13_a8391b", "run_2026_11_13_ad2bcd"),
+    ),
+    (
+        "Claude Sonnet 5.5",
+        "fine-tuned det., t = 0.95",
+        "paired_sonnet_dev.json",
+        ("run_2026_11_13_3dd261", "run_2026_11_13_46f922", "run_2026_11_13_3317f2"),
+    ),
+)
+
+
+def load_headline() -> list[dict[str, Any]] | None:
+    """Per extractor: each arm's recovered/failures and gold match (value, CI)
+    of its recoveries, plus first-try gold match. None if any input is missing
+    or a run's arm does not match the pinned arm."""
+    rows: list[dict[str, Any]] = []
+    for label, note, paired_name, run_ids in _HEADLINE_RUNS:
+        try:
+            with open(RUNS_DIR / paired_name, encoding="utf-8") as f:
+                paired_arms = json.load(f)["arms"]
+        except (FileNotFoundError, KeyError):
+            print(f"Figure 8 skipped: {paired_name} missing or has no arms block.")
+            return None
+        row: dict[str, Any] = {"label": label, "note": note, "arms": {}}
+        for arm, run_id in zip(_ARM_ORDER, run_ids, strict=True):
+            entry = paired_arms.get(run_id)
+            try:
+                with open(RUNS_DIR / run_id / "vsh.json", encoding="utf-8") as f:
+                    vsh = json.load(f)
+            except FileNotFoundError:
+                vsh = None
+            if entry is None or entry.get("arm") != arm or vsh is None or vsh.get("arm") != arm:
+                print(f"Figure 8 skipped: {run_id} missing or not the {arm} arm.")
+                return None
+            gm = vsh["gold_match"]["exact"]
+            rec = gm["recovered"]
+            row["arms"][arm] = {
+                "recovered": entry["totals"]["n_recovered_roots"],
+                "failed": entry["totals"]["n_roots"],
+                "gold": (rec["value"] * 100, rec["ci_low"] * 100, rec["ci_high"] * 100),
+                "gold_n": (rec["matched"], rec["total"]),
+            }
+            if arm == "targeted":
+                ft = gm["first_try"]
+                row["first_try"] = (ft["value"] * 100, ft["ci_low"] * 100, ft["ci_high"] * 100)
+        rows.append(row)
+    return rows
+
+
+def render_fig8_headline(rows: list[dict[str, Any]] | None, out_path: Path) -> None:
+    """Figure 8: two aligned panels, one group of three arm rows per extractor.
+
+    (a) is a share of a whole, so bars from zero. (b) is a position with an
+    interval, so dot-and-whisker against the first-try interval drawn as a grey
+    band behind the group. Placebo has 2-10 recoveries per extractor, so its
+    gold-match interval spans most of the axis; it is listed, not plotted.
+    """
+    if rows is None:
+        return
+    width = 680
+    lab_x = 4
+    ax0, ax1 = 122, 292  # panel (a): 0-100 %
+    bx0, bx1 = 382, 630  # panel (b): 0-100 %; counts sit right of bx1
+    row_h, group_gap = 12.0, 9.0
+    top = 34
+    group_h = 3 * row_h
+    height = int(top + len(rows) * (group_h + group_gap) + 48)
+    band = "#d1d5db"
+
+    def xa(v: float) -> float:
+        return ax0 + v / 100 * (ax1 - ax0)
+
+    def xb(v: float) -> float:
+        return bx0 + v / 100 * (bx1 - bx0)
+
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="system-ui, -apple-system, sans-serif">\n'
+        f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
+    ]
+    svg.append(_text(ax0, 12, "(a) Recovered: share of first-try failures", 11, "start", "bold", _INK))
+    svg.append(_text(ax0, 24, "accepted after retry (k = 3)", 10, fill=_INK_2))
+    svg.append(_text(bx0, 12, "(b) Correct: share of accepted triples", 11, "start", "bold", _INK))
+    svg.append(_text(bx0, 24, "that match a BioRED relation (exact, 95% CI)", 10, fill=_INK_2))
+
+    # Gridlines under both panels.
+    plot_bottom = height - 48
+    for v in (0, 25, 50, 75, 100):
+        svg.append(_line(xa(v), top - 4, xa(v), plot_bottom, _GRID, 1))
+        svg.append(_line(xb(v), top - 4, xb(v), plot_bottom, _GRID, 1))
+        svg.append(_text(xa(v), plot_bottom + 12, f"{v}", 10, "middle", fill=_INK_3))
+        svg.append(_text(xb(v), plot_bottom + 12, f"{v}", 10, "middle", fill=_INK_3))
+    svg.append(_text((ax0 + ax1) / 2, plot_bottom + 25, "% of failures", 10, "middle", fill=_INK_2))
+    svg.append(_text((bx0 + bx1) / 2, plot_bottom + 25, "gold match (%)", 10, "middle", fill=_INK_2))
+
+    y = top
+    for r in rows:
+        gy0, gy1 = y - 2, y + group_h - 2
+        # Group label: extractor, its setting, its failure count.
+        n_failed = r["arms"]["targeted"]["failed"]
+        svg.append(_text(lab_x, y + 8, r["label"], 10.5, "start", "bold", _INK))
+        svg.append(_text(lab_x, y + 19.5, r["note"], 9, fill=_INK_3))
+        svg.append(_text(lab_x, y + 30.5, f"{n_failed} failures", 9, fill=_INK_3))
+        # First-try band behind panel (b).
+        ft, ft_lo, ft_hi = r["first_try"]
+        svg.append(
+            f'  <rect x="{xb(ft_lo):.1f}" y="{gy0:.1f}" width="{xb(ft_hi) - xb(ft_lo):.1f}" '
+            f'height="{gy1 - gy0:.1f}" fill="{band}" fill-opacity="0.55" />\n'
+        )
+        svg.append(_line(xb(ft), gy0, xb(ft), gy1, _INK_3, 1.5, "3,2"))
+        for i, arm in enumerate(_ARM_ORDER):
+            a = r["arms"][arm]
+            color = _ARM_COLORS[arm]
+            ry = y + i * row_h + row_h / 2 - 1
+            share = 100 * a["recovered"] / a["failed"] if a["failed"] else 0.0
+            # Panel (a): bar from zero plus its count.
+            svg.append(
+                f'  <rect x="{ax0}" y="{ry - 3.5:.1f}" width="{max(1.5, xa(share) - ax0):.1f}" '
+                f'height="7" fill="{color}" />\n'
+            )
+            svg.append(_text(xa(share) + 4, ry + 3.5, f"{a['recovered']}/{a['failed']}", 9.5, fill=_INK_2))
+            # Panel (b): dot and whisker, placebo listed only.
+            g, g_lo, g_hi = a["gold"]
+            gm, gt = a["gold_n"]
+            if arm == "placebo":
+                svg.append(
+                    _text(
+                        bx0 + 2,
+                        ry + 3.5,
+                        f"placebo {gm}/{gt}: too few to plot",
+                        9,
+                        fill=_INK_3,
+                        style="italic",
+                    )
+                )
+                continue
+            svg.append(_line(xb(g_lo), ry, xb(g_hi), ry, color, 1.4))
+            svg.append(_line(xb(g_lo), ry - 3, xb(g_lo), ry + 3, color, 1.4))
+            svg.append(_line(xb(g_hi), ry - 3, xb(g_hi), ry + 3, color, 1.4))
+            svg.append(_marker(_ARM_SHAPES[arm], xb(g), ry, color))
+            svg.append(_text(bx1 + 6, ry + 3.5, f"{gm}/{gt}", 9.5, fill=_INK_2))
+        y += group_h + group_gap
+
+    # Legend: one row along the bottom, below both axis titles.
+    ly = height - 4
+    lx = ax0
+    for arm in _ARM_ORDER:
+        svg.append(_marker(_ARM_SHAPES[arm], lx + 4, ly - 3.5, _ARM_COLORS[arm], r=3.5, ring=0))
+        svg.append(_text(lx + 11, ly, f"{_ARM_LABELS[arm]} retry", 9.5, fill=_INK_2))
+        lx += 92
+    svg.append(
+        f'  <rect x="{lx}" y="{ly - 8:.1f}" width="12" height="9" fill="{band}" fill-opacity="0.8" />\n'
+    )
+    svg.append(_line(lx + 6, ly - 8, lx + 6, ly + 1, _INK_3, 1.2, "3,2"))
+    svg.append(_text(lx + 17, ly, "first-try accepted triples (point and 95% CI)", 9.5, fill=_INK_2))
+
+    svg.append("</svg>\n")
+    out_path.write_text("".join(svg), encoding="utf-8")
+    ids = [rid for _, _, _, run_ids in _HEADLINE_RUNS for rid in run_ids]
+    print(f"Generated {out_path} from {', '.join(ids)}")
+
+
+# ---- Figure 9: where recall is lost (recall_ceiling.v1 of the B0 run) ------ #
+_RECALL_RUN = "run_2026_09_21_dc7bbb"
+
+
+def render_fig9_recall_funnel(out_path: Path) -> None:
+    """Figure 9: the 1,161 scored dev relations as one stacked bar per matcher.
+
+    Segments: matched; missed with both entities in the kept triples (the only
+    misses a retry could fix); one entity; neither. Contains is the lenient
+    upper bound. A stacked bar is right here: the parts sum to a fixed whole.
+    """
+    path = RUNS_DIR / _RECALL_RUN / "recall_ceiling.json"
+    if not path.exists():
+        print(f"Figure 9 skipped: {path} missing.")
+        return
+    with open(path, encoding="utf-8") as f:
+        matchers = json.load(f)["matchers"]
+
+    width, height = 360, 156
+    x0, x1 = 64, 352
+    seg_colors = {
+        "matched": _INK,
+        "both_extracted": _ARM_COLORS["targeted"],
+        "one_extracted": "#9ca3af",
+        "neither_extracted": "#e5e7eb",
+    }
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="system-ui, -apple-system, sans-serif">\n'
+        f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
+    ]
+    bars = (("exact", "Exact"), ("contains", "Contains"))
+    y = 30
+    for key, name in bars:
+        m = matchers[key]
+        total = m["n_relations"]
+        parts = [("matched", m["n_matched"])] + [
+            (seg, m["funnel"][seg]["n"]) for seg in ("both_extracted", "one_extracted", "neither_extracted")
+        ]
+        svg.append(_text(x0 - 6, y + 12, name, 10.5, "end", "bold", _INK))
+        x = float(x0)
+        for seg, n in parts:
+            w = n / total * (x1 - x0)
+            stroke = ' stroke="#9ca3af" stroke-width="0.6"' if seg == "neither_extracted" else ""
+            svg.append(
+                f'  <rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="16" '
+                f'fill="{seg_colors[seg]}"{stroke} />\n'
+            )
+            # Count label: inside wide segments, above the narrow ones.
+            if w > 30:
+                fill = "#ffffff" if seg in ("matched",) else _INK
+                svg.append(_text(x + w / 2, y + 11.5, f"{n:,}", 9.5, "middle", fill=fill))
+            else:
+                svg.append(_text(x + w / 2, y - 3, f"{n:,}", 9.5, "middle", "bold", seg_colors[seg]))
+            x += w
+        y += 44
+
+    # Legend.
+    legend = [
+        ("matched", "matched by a kept triple"),
+        ("both_extracted", "missed, both entities present (retry-fixable)"),
+        ("one_extracted", "missed, one entity present"),
+        ("neither_extracted", "missed, neither entity present"),
+    ]
+    ly = y - 8
+    for i, (seg, text) in enumerate(legend):
+        lx = x0
+        yy = ly + i * 13
+        stroke = ' stroke="#9ca3af" stroke-width="0.6"' if seg == "neither_extracted" else ""
+        svg.append(
+            f'  <rect x="{lx}" y="{yy - 8}" width="9" height="9" fill="{seg_colors[seg]}"{stroke} />\n'
+        )
+        svg.append(_text(lx + 13, yy, text, 9, fill=_INK_2))
+
+    svg.append("</svg>\n")
+    out_path.write_text("".join(svg), encoding="utf-8")
+    print(f"Generated {out_path} from {_RECALL_RUN}")
+
+
+# ---- Figure 10: one failure through the three arms (static) ---------------- #
+# PubMed 15991002, dev, t = 0. Triples, verdicts and token counts are copied
+# from candidates.jsonl and trajectories.jsonl of run_2026_09_21_46af21
+# (targeted), run_2026_09_23_8ef2d8 (random) and run_2026_09_23_3ba913
+# (placebo); gold match from each run's vsh.json recoveries.
+def render_fig10_worked_example(out_path: Path) -> None:
+    width, height = 340, 328
+    mono = "Courier New, monospace"
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="system-ui, -apple-system, sans-serif">\n'
+        f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
+    ]
+    # First try and its rejection.
+    svg.append(
+        f'  <rect x="2" y="2" width="{width - 4}" height="86" rx="5" fill="#f3f4f6" '
+        f'stroke="#4b5563" stroke-width="1" />\n'
+    )
+    svg.append(_text(10, 16, "First try (gpt-oss-120b), PubMed 15991002", 10.5, "start", "bold", _INK))
+    svg.append(
+        _text(10, 30, "“Nicotine antagonizes caffeine- but not pentylenetetrazole-", 9.5, style="italic")
+    )
+    svg.append(_text(10, 41, "induced anxiogenic effect in mice.”", 9.5, style="italic"))
+    svg.append(
+        _text(10, 57, "Nicotine (Drug) — antagonizes — anxiety (Disease)", 10, "start", "bold", _INK, mono)
+    )
+    svg.append(_text(10, 73, "Verifier rejects: RELATION_UNKNOWN", 10, "start", "bold", _REJECT))
+    svg.append(
+        _text(
+            10,
+            84,
+            "“Relation \u2018antagonizes\u2019 is not defined in the schema constraints.”",
+            9,
+            fill=_INK_2,
+        )
+    )
+
+    cards = [
+        (
+            "targeted",
+            "Targeted",
+            "told the reason and the ten allowed relations",
+            "Nicotine — prevents — anxiety",
+            "accepted on try 1; matches BioRED gold",
+            "1,181 tokens",
+        ),
+        (
+            "random",
+            "Random",
+            "told nothing; original request again at T = 0.7",
+            "Nicotine — inhibits — caffeine-induced anxiety",
+            "accepted on try 1; no exact gold match",
+            "2,060 tokens",
+        ),
+        (
+            "placebo",
+            "Placebo",
+            "told only “This triple was rejected.”",
+            "Nicotine — blocked — anxiety  (\u00d73)",
+            "rejected 3 times; try 3 also blanks a type",
+            "3,300 tokens",
+        ),
+    ]
+    # Three alternative retries of the same rejected triple: a tree from the
+    # first-try box, not a chain (the arms are separate runs).
+    trunk_x = 12
+    y = 104
+    card_h = 64
+    svg.append(_line(trunk_x, 88, trunk_x, y + 2 * (card_h + 10) + card_h / 2, "#4b5563", 1.2))
+    for arm, name, told, triple, verdict, tokens in cards:
+        color = _ARM_COLORS[arm]
+        mid = y + card_h / 2
+        svg.append(_line(trunk_x, mid, 22, mid, "#4b5563", 1.2))
+        svg.append(_arrowhead(27, mid, 1, 0, "#4b5563"))
+        bx = 28
+        svg.append(
+            f'  <rect x="{bx}" y="{y}" width="{width - bx - 2}" height="{card_h}" rx="5" fill="#ffffff" '
+            f'stroke="{color}" stroke-width="1.5" />\n'
+        )
+        svg.append(_marker(_ARM_SHAPES[arm], bx + 11, y + 12, color, r=4, ring=0))
+        svg.append(_text(bx + 21, y + 16, f"{name} retry", 10.5, "start", "bold", _INK))
+        svg.append(_text(width - 10, y + 16, tokens, 9.5, "end", fill=_INK_3))
+        svg.append(_text(bx + 8, y + 30, told, 9.5, fill=_INK_2, style="italic"))
+        svg.append(_text(bx + 8, y + 45, triple, 9.5, "start", "bold", _INK, mono))
+        ok = arm != "placebo"
+        svg.append(_text(bx + 8, y + 58, verdict, 9.5, "start", "bold", color if ok else _REJECT))
+        y += card_h + 10
+    svg.append("</svg>\n")
+    out_path.write_text("".join(svg), encoding="utf-8")
+    print(f"Generated {out_path} from run_2026_09_21_46af21, run_2026_09_23_8ef2d8, run_2026_09_23_3ba913")
+
+
 def main() -> None:
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     runs = load_runs()
@@ -934,6 +1295,11 @@ def main() -> None:
 
     # Claude runs with the fine-tuned detector in the loop (pinned run ids)
     render_fig7_claude_f1(load_claude_runs(), FIGURES_DIR / "fig7_claude_f1.svg")
+
+    # Headline, recall funnel and worked example (ACL revision)
+    render_fig8_headline(load_headline(), FIGURES_DIR / "fig8_recovered_vs_correct.svg")
+    render_fig9_recall_funnel(FIGURES_DIR / "fig9_recall_funnel.svg")
+    render_fig10_worked_example(FIGURES_DIR / "fig10_worked_example.svg")
 
     export_pdfs(sorted(FIGURES_DIR.glob("*.svg")))
 

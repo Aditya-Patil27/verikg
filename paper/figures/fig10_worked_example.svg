@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 328" font-family="system-ui, -apple-system, sans-serif">
+  <rect width="340" height="328" fill="#ffffff" />
+  <rect x="2" y="2" width="336" height="86" rx="5" fill="#f3f4f6" stroke="#4b5563" stroke-width="1" />
+  <text x="10.0" y="16.0" font-size="10.5" text-anchor="start" fill="#111827" font-weight="bold">First try (gpt-oss-120b), PubMed 15991002</text>
+  <text x="10.0" y="30.0" font-size="9.5" text-anchor="start" fill="#374151" font-style="italic">“Nicotine antagonizes caffeine- but not pentylenetetrazole-</text>
+  <text x="10.0" y="41.0" font-size="9.5" text-anchor="start" fill="#374151" font-style="italic">induced anxiogenic effect in mice.”</text>
+  <text x="10.0" y="57.0" font-size="10" text-anchor="start" fill="#111827" font-family="Courier New, monospace" font-weight="bold">Nicotine (Drug) — antagonizes — anxiety (Disease)</text>
+  <text x="10.0" y="73.0" font-size="10" text-anchor="start" fill="#be123c" font-weight="bold">Verifier rejects: RELATION_UNKNOWN</text>
+  <text x="10.0" y="84.0" font-size="9" text-anchor="start" fill="#374151">“Relation ‘antagonizes’ is not defined in the schema constraints.”</text>
+  <line x1="12.0" y1="88.0" x2="12.0" y2="284.0" stroke="#4b5563" stroke-width="1.2" />
+  <line x1="12.0" y1="136.0" x2="22.0" y2="136.0" stroke="#4b5563" stroke-width="1.2" />
+  <polygon points="27.0,136.0 19.0,140.0 19.0,132.0" fill="#4b5563" />
+  <rect x="28" y="104" width="310" height="64" rx="5" fill="#ffffff" stroke="#2563eb" stroke-width="1.5" />
+  <circle cx="39.0" cy="116.0" r="4.0" fill="#2563eb"  />
+  <text x="49.0" y="120.0" font-size="10.5" text-anchor="start" fill="#111827" font-weight="bold">Targeted retry</text>
+  <text x="330.0" y="120.0" font-size="9.5" text-anchor="end" fill="#6b7280">1,181 tokens</text>
+  <text x="36.0" y="134.0" font-size="9.5" text-anchor="start" fill="#374151" font-style="italic">told the reason and the ten allowed relations</text>
+  <text x="36.0" y="149.0" font-size="9.5" text-anchor="start" fill="#111827" font-family="Courier New, monospace" font-weight="bold">Nicotine — prevents — anxiety</text>
+  <text x="36.0" y="162.0" font-size="9.5" text-anchor="start" fill="#2563eb" font-weight="bold">accepted on try 1; matches BioRED gold</text>
+  <line x1="12.0" y1="210.0" x2="22.0" y2="210.0" stroke="#4b5563" stroke-width="1.2" />
+  <polygon points="27.0,210.0 19.0,214.0 19.0,206.0" fill="#4b5563" />
+  <rect x="28" y="178" width="310" height="64" rx="5" fill="#ffffff" stroke="#059669" stroke-width="1.5" />
+  <rect x="35.4" y="186.4" width="7.2" height="7.2" fill="#059669"  />
+  <text x="49.0" y="194.0" font-size="10.5" text-anchor="start" fill="#111827" font-weight="bold">Random retry</text>
+  <text x="330.0" y="194.0" font-size="9.5" text-anchor="end" fill="#6b7280">2,060 tokens</text>
+  <text x="36.0" y="208.0" font-size="9.5" text-anchor="start" fill="#374151" font-style="italic">told nothing; original request again at T = 0.7</text>
+  <text x="36.0" y="223.0" font-size="9.5" text-anchor="start" fill="#111827" font-family="Courier New, monospace" font-weight="bold">Nicotine — inhibits — caffeine-induced anxiety</text>
+  <text x="36.0" y="236.0" font-size="9.5" text-anchor="start" fill="#059669" font-weight="bold">accepted on try 1; no exact gold match</text>
+  <line x1="12.0" y1="284.0" x2="22.0" y2="284.0" stroke="#4b5563" stroke-width="1.2" />
+  <polygon points="27.0,284.0 19.0,288.0 19.0,280.0" fill="#4b5563" />
+  <rect x="28" y="252" width="310" height="64" rx="5" fill="#ffffff" stroke="#d97706" stroke-width="1.5" />
+  <polygon points="39.0,258.8 44.2,264.0 39.0,269.2 33.8,264.0" fill="#d97706"  />
+  <text x="49.0" y="268.0" font-size="10.5" text-anchor="start" fill="#111827" font-weight="bold">Placebo retry</text>
+  <text x="330.0" y="268.0" font-size="9.5" text-anchor="end" fill="#6b7280">3,300 tokens</text>
+  <text x="36.0" y="282.0" font-size="9.5" text-anchor="start" fill="#374151" font-style="italic">told only “This triple was rejected.”</text>
+  <text x="36.0" y="297.0" font-size="9.5" text-anchor="start" fill="#111827" font-family="Courier New, monospace" font-weight="bold">Nicotine — blocked — anxiety  (×3)</text>
+  <text x="36.0" y="310.0" font-size="9.5" text-anchor="start" fill="#be123c" font-weight="bold">rejected 3 times; try 3 also blanks a type</text>
+</svg>
