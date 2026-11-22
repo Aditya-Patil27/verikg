@@ -19,7 +19,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import networkx as nx
+import networkx as nx  # type: ignore[import-untyped]
 
 from verikg.common.schemas import Candidate, GraphEdge, Provenance, Verdict
 from verikg.graph.store import GraphStore, UnlinkedTermError

@@ -54,6 +54,19 @@
   annotation or kappa round from us). No pipeline component may read
   `reference_relations.jsonl`.
 
+### Which runs saw which data
+
+| Runs | Extractor, where it ran | Data it received |
+|---|---|---|
+| Main dev and test runs | gpt-oss-120b, Groq API | Passages of the run's split; never reference relations |
+| Claude dev and test runs (ADR-026) | Haiku 5.5, Sonnet 5.5, Anthropic API | Same |
+| Small-model dev runs (ADR-028) | gpt-oss-20b, Groq API | The 100 dev passages only |
+| Small-model dev runs (ADR-028, Amendment 1) | Qwen3.5-4B (`qwen3.5:4b`, Ollama, thinking off), private Kaggle kernel on a T4 GPU | The code and the 100 dev passages only. No gold and no test passages were uploaded. The runs came back and were scored locally (ADR-007) |
+
+The small-model runs are dev only; the test split was not touched for them.
+The Qwen kernel's raw responses stayed on Kaggle, so its response cache is not
+in `runs/.cache/`.
+
 Caveats:
 - Relations are **document-level**: the two entities are often in different sentences, so
   a relation may have no single-sentence evidence span.

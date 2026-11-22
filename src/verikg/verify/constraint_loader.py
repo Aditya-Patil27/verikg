@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-import yaml
+import yaml  # type: ignore[import-untyped]
 
 from verikg.common.reasons import REASON_EMITTER, ReasonCode
 
