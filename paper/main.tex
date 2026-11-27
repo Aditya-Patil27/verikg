@@ -799,7 +799,7 @@ support~\citep{wang2023selfconsistency,manakul2023selfcheckgpt}.
 A repair that passes the checks but is not reproduced by independent
 samples could be routed to review instead of the graph; a post-hoc dev
 check finds this works for some extractors only
-(Appendices~\ref{sec:agreement} and~\ref{sec:accept}).
+(Appendices~\ref{sec:agreement}, \ref{sec:accept} and~\ref{sec:combined}).
 
 \textbf{Separate the reason from the hint.}
 A reason-only arm and a targeted arm without the withdraw option would
@@ -2481,6 +2481,92 @@ changes their F1 by at most 0.1.
 Whether retry still adds anything after a stronger canonicaliser,
 such as constrained decoding~\citep{geng2023gcd} or
 EDC~\citep{zhang2024edc}, remains open.
+
+% -------------------------------------------------------------------------
+\subsection{Stacking the Offline Fixes (Post Hoc)}
+\label{sec:combined}
+
+% Source: runs/combined_{oss120b,oss20b,oss20b_guard,haiku,haiku_guard,sonnet,
+% haiku_t05,sonnet_t05}_dev.json (scripts/score_combined.py). No LLM or NLI call.
+% accept_all is checked against each run's kept set, as in sec:accept.
+This analysis was also designed after we saw the results, uses the dev
+split only, and makes no new model call.
+It asks how far the offline rules of the last three appendices go when
+they are applied together to one targeted run.
+Each step adds one rule to the step before, in an order we fixed
+before scoring and did not search:
+\emph{$-$generic} discards a repair whose predicate was changed to
+\texttt{associated\_with}, the one relation the constraint file allows
+between all entity types (Appendix~\ref{sec:guard});
+\emph{$-$drop} discards a repair that blanks an entity type its root
+had, the offline twin of the guard;
+\emph{$+$agree} keeps a remaining repair only on agreement
+(Appendix~\ref{sec:accept});
+\emph{Full} adds the relation-name map (Appendix~\ref{sec:relmap}),
+which runs before the retry, so a root it rescues gives no repair.
+No rule reads gold.
+
+\begin{table*}[!htbp]
+  \centering
+  \caption{Offline rules stacked on the targeted dev runs (post hoc):
+  exact pair precision (P) and F1 in \%, and F1 of the full stack minus
+  accept all and minus no retry in points ($\Delta$), 95\% passage
+  bootstrap with shared draws.
+  Each column adds one rule to the one on its left (see text).
+  Source: \texttt{runs/combined\_*\_dev.json}, from the runs of
+  Table~\ref{tab:accept}.}
+  \label{tab:combined}
+  \footnotesize
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}lrrrrrrrrrcc@{}}
+    \toprule
+    & \multicolumn{2}{c}{No retry} & \multicolumn{2}{c}{Accept all}
+      & $-$generic & $-$drop & $+$agree & \multicolumn{2}{c}{Full}
+      & \multicolumn{2}{c}{$\Delta$ Full vs.} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-6}\cmidrule(lr){7-7}
+    \cmidrule(lr){8-8}\cmidrule(lr){9-10}\cmidrule(l){11-12}
+    Extractor & P & F1 & P & F1 & F1 & F1 & F1 & P & F1
+      & accept all & no retry \\
+    \midrule
+    120b             & 39.7 & 16.1 & 38.1 & 16.4 & 16.4 & 16.4 & 16.4 & 39.1 & 16.5 & 0.1 [0.0, 0.2] & 0.4 [$-$0.1, 0.9] \\
+    20b              & 39.6 & 14.1 & 34.2 & 16.2 & 16.5 & 16.3 & 15.9 & 38.3 & 15.8 & $-$0.3 [$-$1.2, 0.4] & 1.7 [0.3, 3.4] \\
+    20b +guard       & 39.6 & 14.1 & 36.5 & 16.2 & 16.5 & 16.5 & 16.0 & 38.4 & 16.0 & $-$0.3 [$-$1.0, 0.2] & 1.8 [0.5, 3.5] \\
+    Haiku $t{=}.95$  & 46.2 &  9.3 & 41.2 & 10.0 &  9.9 &  9.9 &  9.9 & 47.1 & 10.0 & 0.0 [$-$0.5, 0.5] & 0.7 [0.1, 1.4] \\
+    Haiku +guard     & 46.2 &  9.3 & 43.1 & 10.0 &  9.9 &  9.9 &  9.9 & 47.1 & 10.0 & $-$0.0 [$-$0.5, 0.5] & 0.7 [0.1, 1.4] \\
+    Sonnet $t{=}.95$ & 65.8 & 11.9 & 61.2 & 13.1 & 12.9 & 12.9 & 12.6 & 66.9 & 12.6 & $-$0.4 [$-$1.1, 0.0] & 0.7 [0.2, 1.4] \\
+    Haiku $t{=}.5$   & 40.5 & 13.6 & 37.8 & 14.4 & 14.1 & 14.3 & 13.7 & 40.5 & 13.9 & $-$0.5 [$-$1.3, 0.1] & 0.2 [$-$0.0, 0.6] \\
+    Sonnet $t{=}.5$  & 64.9 & 18.0 & 57.0 & 18.8 & 18.6 & 18.7 & 18.6 & 65.6 & 18.6 & $-$0.2 [$-$0.8, 0.3] & 0.7 [0.1, 1.4] \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\textbf{The generic filter helps only where the shortcut is used.}
+On 20b it discards 25 of 106 repairs (21 of 78 with the guard), none
+of which match gold, and raises precision from 34.2 to 36.8 (36.5 to
+39.1 with the guard) and F1 by 0.3~points [0.1, 0.5] (0.2 [0.1, 0.4]
+with the guard), the only single step whose interval lies above zero
+on 20b (Table~\ref{tab:combined}).
+On the other runs it discards 1 to 6 repairs and changes F1 by $-$0.2
+to 0.0~points.
+On the guarded runs the $-$drop step discards nothing, as it should.
+
+\textbf{The full stack is a precision setting, not a better graph.}
+It brings precision back to within 1.3~points of no retry, or above it,
+on all eight runs, while F1 stays above no retry, with an interval
+above zero on six.
+Against accept all, F1 moves by $-$0.5 to 0.1~points, and every interval
+includes or touches zero: no combination of these rules raises F1 by
+more than 0.3~points on any run.
+On 20b the map step even lowers precision (39.0 to 38.3): it rescues 19
+roots and so displaces 14 repairs, and its mapped triples match gold
+less often than the repairs they replace.
+What limits F1 is first-try recall (5 to 11\%), which no filter on
+repairs can raise.
+A deployment can therefore choose between accept all, for recall, and
+the full stack with discarded repairs sent to a curator, for
+precision; it should not expect either to fix the extractor.
+The order of the steps was fixed but not tested against other orders,
+and these are further post-hoc comparisons on the same dev runs.
 
 % -------------------------------------------------------------------------
 \subsection{Per-Reason Policy}
