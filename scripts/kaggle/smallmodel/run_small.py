@@ -46,7 +46,7 @@ B0 = (
     "configs/baselines/B0.yaml",
     ["detect.threshold=0.5", "verify.constraints=configs/constraints/umls.v1.yaml"],
 )
-ARMS = [
+ARMS: list[tuple[str, str, list[str]]] = [
     ("targeted", "configs/ablations/A4.yaml", []),
     ("random", "configs/ablations/A4-random.yaml", []),
     ("placebo", "configs/ablations/A4-placebo.yaml", []),
@@ -157,7 +157,9 @@ def main() -> None:
     log("B0 start")
     run(*B0)
     log("arms start")
-    procs = []
+    procs: list[tuple[str, int]] = []
+    if sys.platform == "win32":
+        sys.exit("os.fork is Linux only: run this script on Kaggle")
     for arm in ARMS:
         pid = os.fork()
         if pid == 0:

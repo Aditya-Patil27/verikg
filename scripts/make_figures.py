@@ -802,6 +802,7 @@ def load_claude_runs() -> dict[str, dict[str, Any]]:
                 if not ok:
                     problems.append(run_id)
                     continue
+                assert run is not None
                 arms[t][arm] = run
         if problems:
             print(f"Figure 7: skipping {model}; missing or mismatched runs: {', '.join(problems)}")
@@ -847,7 +848,7 @@ def render_fig7_claude_f1(claude: dict[str, dict[str, Any]], out_path: Path) -> 
         f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
     ]
 
-    y = top
+    y: float = top
     for model in _CLAUDE_RUNS:
         spec = claude[model]
         b0_f1, b0_lo, b0_hi = spec["b0"]["f1"]
@@ -868,7 +869,7 @@ def render_fig7_claude_f1(claude: dict[str, dict[str, Any]], out_path: Path) -> 
         svg.append(_text(xp(b0_f1), title_y, f"B0 {b0_f1:.1f}", 10, "middle", "bold", _INK_2))
         svg.append(_text((meter_x + count_x) / 2, title_y, "recovered / failed", 10, "middle", fill=_INK_3))
 
-        gy = py0 + 4
+        gy: float = py0 + 4
         for t in thresholds:
             label = "0.9476" if t != 0.5 else "0.5"
             svg.append(_text(4, gy + 9, f"detector t = {label}", 9.5, "start", fill=_INK_3, style="italic"))
@@ -1037,7 +1038,7 @@ def render_fig8_headline(rows: list[dict[str, Any]] | None, out_path: Path) -> N
     svg.append(_text((ax0 + ax1) / 2, plot_bottom + 25, "% of failures", 10, "middle", fill=_INK_2))
     svg.append(_text((bx0 + bx1) / 2, plot_bottom + 25, "gold match (%)", 10, "middle", fill=_INK_2))
 
-    y = top
+    y: float = top
     for r in rows:
         gy0, gy1 = y - 2, y + group_h - 2
         # Group label: extractor, its setting, its failure count.
