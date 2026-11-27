@@ -799,7 +799,7 @@ support~\citep{wang2023selfconsistency,manakul2023selfcheckgpt}.
 A repair that passes the checks but is not reproduced by independent
 samples could be routed to review instead of the graph; a post-hoc dev
 check finds this works for some extractors only
-(Appendix~\ref{sec:agreement}).
+(Appendices~\ref{sec:agreement} and~\ref{sec:accept}).
 
 \textbf{Separate the reason from the hint.}
 A reason-only arm and a targeted arm without the withdraw option would
@@ -2176,6 +2176,69 @@ Each inherited it from a root triple that was already untyped, which
 the rule allows; requiring a type everywhere would also reject the
 first-try triples that lack one.
 
+% Source: runs/edits_{oss20b,haiku}_dev.json (scripts/score_edits.py).
+% Chains are matched across runs by their root triple (passage, response
+% reference, surfaces, types, occurrence), since cand_id hashes the run id.
+\begin{table}[!htbp]
+  \centering
+  \caption{How targeted chains end, and what the accepted repairs
+  change, without and with the type-drop guard (post hoc, dev only).
+  Acc.: accepted repairs (gold-matching in brackets).
+  Wd.: the retry withdrew the triple.
+  Bud.: attempts ran out.
+  Oth.: oscillation, unchanged or repeated answer.
+  Pair: accepted repairs that change the entity pair.
+  Gen.: accepted repairs that change the relation to
+  \texttt{associated\_with}.
+  Source: \texttt{runs/edits\_\{oss20b,haiku\}\_dev.json}.}
+  \label{tab:guard-edits}
+  \small
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}llrrrrrr@{}}
+    \toprule
+    Model & Guard & Acc. & Wd. & Bud. & Oth. & Pair & Gen. \\
+    \midrule
+    20b   & no  & 106 (23) & 39 &   7 &  7 & 14 (5) & 25 (0) \\
+          & yes &  78 (21) & 48 &  17 & 16 &  9 (5) & 21 (0) \\
+    Haiku & no  &  31 (6)  & 16 &  98 & 51 & 20 (2) &  2 (1) \\
+          & yes &  24 (6)  & 18 & 103 & 51 & 16 (2) &  2 (1) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{The closed loophole does not move elsewhere.}
+Penalising a hack that a monitor detects can teach a model to hide it
+rather than drop it~\citep{baker2025monitoring}, and coding agents
+judged by visible tests pass them while failing held-out tests of the
+same specification~\citep{zhao2026specbench}.
+We therefore followed each chain whose unguarded repair blanked a type
+into the guarded run.
+The two runs share their first tries through the response cache, so
+chains can be matched by their root triple.
+Of the 31 such chains on 20b, 28 now end without a repair: 9 withdraw
+the triple, 10 run out of attempts and 9 stop on an unchanged or
+oscillating answer.
+Three are accepted with the same entity pair; one matches gold, and two
+change the relation to \texttt{associated\_with}.
+On Haiku, 7 of the 11 end without a repair, and none of the 4 accepted
+ones matches gold.
+Over all accepted repairs, pair changes and switches to the generic
+relation become fewer with the guard or stay level, never more
+(Table~\ref{tab:guard-edits}).
+The guard mostly turns a wrong repair into no repair.
+
+\textbf{A second route was open before the guard.}
+\texttt{associated\_with} is the only relation that the schema allows
+between any two entity types, so a repair that switches to it cannot
+fail a range check.
+Without the guard, 25 of the 106 targeted 20b repairs switch to it, 24
+of them keeping the entity pair, and none of the 25 matches gold.
+First-try 20b triples that state it match gold in 22 of 68 cases.
+The guard leaves this route open (21 repairs, none matching gold);
+Haiku takes it twice.
+This count, too, was made after seeing the data, and a rule against a
+switch to the generic relation would need its own held-out test.
+
 % -------------------------------------------------------------------------
 \subsection{Agreement with Independent Samples (Post Hoc)}
 \label{sec:agreement}
@@ -2248,6 +2311,101 @@ a correction for multiplicity, on the pair alone and not the relation.
 They suggest that agreement is worth testing as a review trigger for
 some extractors.
 They do not show that it is a reliable acceptance rule.
+
+% -------------------------------------------------------------------------
+\subsection{Accept or Discard a Repair (Post Hoc)}
+\label{sec:accept}
+
+% Source: runs/policy_{oss120b,oss20b,oss20b_guard,haiku,haiku_guard,sonnet,
+% haiku_t05,sonnet_t05}_dev.json (scripts/score_policy.py). No new LLM calls.
+% The accept_all graph is checked against each run's kept set
+% (pair_match._kept, which cross-checks n_final_accepted in results.json).
+This analysis was also designed after we saw the results, uses the dev
+split only, and makes no new model call.
+It treats the decision to accept a repair as a policy and asks which
+policy gives the best graph, once the checks are in place.
+Each policy turns one judged run into a graph.
+\emph{No retry} keeps the first-try triples that pass and discards
+every repair.
+\emph{Accept all} is the run's real output.
+\emph{On agreement} keeps a repair only if a random-arm sample also
+states its entity pair (Appendix~\ref{sec:agreement}); a repair with
+no such sample is discarded.
+No policy reads gold.
+No retry is not B0, which keeps every first-try triple unchecked.
+
+\begin{table*}[!htbp]
+  \centering
+  \caption{Three policies for accepted targeted repairs (post hoc, dev
+  only): exact pair precision (P) and F1 in \%, and F1 minus the
+  accept-all F1 in points ($\Delta$), 95\% passage bootstrap with shared
+  draws.
+  Repairs: accepted targeted repairs, of which a random-arm sample
+  states the pair.
+  ``+guard'': the runs of Appendix~\ref{sec:guard}.
+  Source: \texttt{runs/policy\_*\_dev.json}, from the dev runs of
+  Tables~\ref{tab:agreement} and~\ref{tab:guard}.}
+  \label{tab:accept}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lrrrcrrrrc@{}}
+    \toprule
+    & & \multicolumn{3}{c}{No retry} & \multicolumn{2}{c}{Accept all}
+      & \multicolumn{3}{c}{On agreement} \\
+    \cmidrule(lr){3-5}\cmidrule(lr){6-7}\cmidrule(l){8-10}
+    Extractor & Repairs & P & F1 & $\Delta$ [95\% CI] & P & F1 & P & F1 & $\Delta$ [95\% CI] \\
+    \midrule
+    120b             & 14/20  & 39.7 & 16.1 & $-$0.3 [$-$0.8, 0.1] & 38.1 & 16.4 & 38.5 & 16.3 & $-$0.1 [$-$0.4, 0.1] \\
+    20b              & 82/106 & 39.6 & 14.1 & $-$2.0 [$-$4.0, $-$0.5] & 34.2 & 16.2 & 35.5 & 15.9 & $-$0.3 [$-$1.0, 0.2] \\
+    20b +guard       & 61/78  & 39.6 & 14.1 & $-$2.1 [$-$3.9, $-$0.6] & 36.5 & 16.2 & 37.3 & 15.9 & $-$0.4 [$-$1.1, 0.1] \\
+    Haiku $t{=}.95$  & 14/31  & 46.2 &  9.3 & $-$0.7 [$-$1.4, $-$0.0] & 41.2 & 10.0 & 45.5 & 10.0 & $-$0.0 [$-$0.3, 0.2] \\
+    Haiku +guard     &  9/24  & 46.2 &  9.3 & $-$0.8 [$-$1.5, $-$0.1] & 43.1 & 10.0 & 47.1 & 10.0 & $-$0.0 [$-$0.4, 0.2] \\
+    Sonnet $t{=}.95$ &  8/26  & 65.8 & 11.9 & $-$1.2 [$-$2.0, $-$0.4] & 61.2 & 13.1 & 66.9 & 12.6 & $-$0.4 [$-$1.1, 0.0] \\
+    Haiku $t{=}.5$   & 14/40  & 40.5 & 13.6 & $-$0.8 [$-$1.6, $-$0.0] & 37.8 & 14.4 & 38.9 & 13.6 & $-$0.7 [$-$1.5, $-$0.1] \\
+    Sonnet $t{=}.5$  &  9/46  & 64.9 & 18.0 & $-$0.9 [$-$1.8, $-$0.1] & 57.0 & 18.8 & 65.3 & 18.6 & $-$0.2 [$-$0.8, 0.2] \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\textbf{Once the checks are in place, accepting repairs helps.}
+Discarding every repair lowers F1 in all eight targeted runs, by 0.3
+to 2.1 points, and the interval lies below zero in all but 120b,
+though only just for both Haiku runs at $t{=}0.9476$ and $0.5$
+without the guard (Table~\ref{tab:accept}).
+The random and placebo arms show the same direction (0.1 to 1.8
+points).
+So the correctness gap of Section~\ref{sec:res-correct} costs
+precision but does not make the checked graph worse: repairs match
+gold less often than first tries, but often enough to add F1.
+The comparison with B0, where every retry arm loses, is a different
+one: it measures the detector's rejections, not the repairs.
+
+\textbf{Agreement buys precision at a small F1 cost.}
+Accepting only agreeing repairs brings precision back to within a
+point of the no-retry level, or above it, on Haiku at $t{=}0.9476$ and
+on both Sonnet runs (61.2 to 66.9 and 57.0 to 65.3 on Sonnet), while
+F1 falls by at most 0.4~points with an interval that includes zero.
+On gpt-oss most repairs agree, and the rule changes little.
+On Haiku at $t{=}0.5$, where agreement pointed the wrong way
+(Table~\ref{tab:agreement}), the rule costs 0.7~points of F1, and the
+interval excludes zero.
+These are sixteen post-hoc comparisons on eight overlapping run
+groups, without a
+correction for multiplicity.
+A deployment that routes non-agreeing repairs to a curator, instead of
+discarding them, would keep their recall at the cost of review time.
+
+\textbf{What this means for training on repairs.}
+Accepted repairs are tempting training data, but they are selected by
+the checker, and the guard results show that the checker can be passed
+by edits that do not match gold.
+Reward hacking learnt in production RL can generalise to broader
+misbehaviour~\citep{macdiarmid2025natural}, and checkers themselves
+need auditing~\citep{yao2026testjack}.
+Rewarding each step by an overseer's approval rather than by the
+final check is one proposed remedy for multi-step
+hacking~\citep{farquhar2025mona}; agreement or curator review could
+play that role here.
 
 % -------------------------------------------------------------------------
 \subsection{Relation-Name Mapping Before Retry (Post Hoc)}

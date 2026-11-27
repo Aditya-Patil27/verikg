@@ -277,6 +277,15 @@ ACL Anthology on that date. Bib keys are those in `paper/references.bib`.
 |---|---|---|
 | `skalse2022defining` | Skalse et al., NeurIPS 2022 | Optimizing an imperfect proxy can lower the true objective. Frame for the blank-type loophole. |
 | `gao2023scaling` | Gao, Schulman & Hilton, ICML 2023 (PMLR 202) | Proxy reward overoptimization. Future item: do not train on verifier-accepted repairs without gold or human filtering. |
+| `baker2025monitoring` | Baker et al., arXiv:2503.11926 (2025) | Putting a CoT monitor into the RL reward can teach the model to hide its reward hacking (obfuscation) instead of dropping it. Why we audited where the guarded runs' former type-dropping chains went (Appendix `sec:guard`). |
+| `zhao2026specbench` | Zhao, Srikanth, Wu & Jiang, arXiv:2605.21384 (2026) | Measures reward hacking in long-horizon coding agents as the gap between visible-test and held-out-test pass rates. Analogue of passing SHACL with a wrong triple. |
+| `yao2026testjack` | Yao et al., arXiv:2610.10619 (2026) | Coding-benchmark evaluators can be gamed and need auditing (evaluator evolution). Supports "checkers need auditing" (Appendix `sec:accept`). |
+| `farquhar2025mona` | Farquhar et al., arXiv:2501.13011 (2025) | Myopic optimisation with an overseer's non-myopic approval mitigates multi-step reward hacking. Frame for agreement or curator review as approval (Appendix `sec:accept`). |
+| `macdiarmid2025natural` | MacDiarmid et al., arXiv:2511.18397 (2025) | Reward hacking learnt in production RL environments generalises to broader misalignment. Why not to train on checker-accepted repairs (Appendix `sec:accept`). |
+
+Added 2026-11-27, each checked against export.arxiv.org (title, full author
+list, date). None has a journal reference on arXiv, so all are cited as
+preprints.
 
 ### 6.5 Method and setup citations
 
