@@ -1276,6 +1276,163 @@ def render_fig10_worked_example(out_path: Path) -> None:
     print(f"Generated {out_path} from run_2026_09_21_46af21, run_2026_09_23_8ef2d8, run_2026_09_23_3ba913")
 
 
+# ---- Verified semantic cache (paper reframe, 2026-12-08) ------------------- #
+_METHOD_STYLE: dict[str, tuple[str, str, str]] = {
+    # key in pairs_*.json -> (label, colour, marker). Shape carries identity too.
+    "cosine>=0.85": ("Cosine ≥ 0.85 (plain cache)", "#be123c", "square"),
+    "nli-zs>=0.5": ("NLI zero-shot", "#d97706", "diamond"),
+    "nli-ft>=0.5": ("NLI fine-tuned (ours)", "#2563eb", "circle"),
+}
+_PAIR_ROWS: tuple[tuple[str, str], ...] = (
+    ("same", "paraphrase (should pass)"),
+    ("flip", "flipped relation"),
+    ("negated", "negated"),
+    ("reverse", "reversed direction"),
+    ("swap", "swapped entity"),
+    ("trap-trap", "trap vs. other trap"),
+)
+
+
+def render_fig11_trap_pass(
+    out_path: Path, pairs_path: Path = RUNS_DIR / "semcache" / "pairs_final.json"
+) -> None:
+    """Figure 11: share of question pairs each method calls 'the same question', per pair type.
+
+    A dot plot on a shared 0-100% axis: one row per pair type, one marker per method.
+    The top row should be high; every other row should be at zero.
+    """
+    if not pairs_path.exists():
+        print(f"Figure 11 skipped: {pairs_path} missing.")
+        return
+    rates = json.loads(pairs_path.read_text(encoding="utf-8"))["rates"]
+    width, height = 360, 200
+    x0, x1 = 128, 344
+    top = 34
+    row_h = 22
+
+    def xpos(v: float) -> float:
+        return x0 + v * (x1 - x0)
+
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="system-ui, -apple-system, sans-serif">\n'
+        f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
+    ]
+    bottom = top + row_h * (len(_PAIR_ROWS) - 1) + 10
+    for tick in (0.0, 0.25, 0.5, 0.75, 1.0):
+        svg.append(_line(xpos(tick), top - 10, xpos(tick), bottom, _GRID, 0.8))
+        svg.append(_text(xpos(tick), bottom + 12, f"{int(tick * 100)}%", 9, "middle", fill=_INK_3))
+    for i, (kind, label) in enumerate(_PAIR_ROWS):
+        y = top + i * row_h
+        if i == 1:
+            svg.append(_line(x0 - 120, y - 11, x1, y - 11, "#9ca3af", 0.6, "3,2"))
+        svg.append(_text(x0 - 8, y + 3.5, label, 9.5, "end", "bold" if i == 0 else "normal", _INK))
+        for method, (_, color, shape) in _METHOD_STYLE.items():
+            v = rates.get(method, {}).get(kind)
+            if v is not None:
+                svg.append(_marker(shape, xpos(v), y, color, 4.2))
+    svg.append(
+        _text((x0 + x1) / 2, bottom + 25, "share of pairs judged the same question", 9, "middle", fill=_INK_3)
+    )
+    lx = 8.0
+    for _, (label, color, shape) in _METHOD_STYLE.items():
+        svg.append(_marker(shape, lx + 4, 12, color, 4.0))
+        svg.append(_text(lx + 12, 15.5, label, 9, fill=_INK))
+        lx += 12 + len(label) * 4.9 + 12
+    svg.append("</svg>\n")
+    out_path.write_text("".join(svg), encoding="utf-8")
+    print(f"Wrote {out_path.name}")
+
+
+def _box(x: float, y: float, w: float, h: float, title: str, sub: str = "", accent: str = _INK) -> str:
+    out = (
+        f'  <rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="4" '
+        f'fill="#ffffff" stroke="{accent}" stroke-width="1.2" />\n'
+    )
+    out += _text(x + w / 2, y + (h / 2 if not sub else h / 2 - 3), title, 9.5, "middle", "bold", _INK)
+    if sub:
+        out += _text(x + w / 2, y + h / 2 + 9, sub, 8, "middle", fill=_INK_3)
+    return out
+
+
+def _arrow(x1: float, y1: float, x2: float, y2: float, color: str = _INK_2, label: str = "") -> str:
+    length = max(((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5, 1e-6)
+    dx, dy = (x2 - x1) / length, (y2 - y1) / length
+    out = _line(x1, y1, x2 - 6 * dx, y2 - 6 * dy, color, 1.2) + _arrowhead(x2, y2, dx, dy, color)
+    if label:
+        out += _text((x1 + x2) / 2, (y1 + y2) / 2 - 4, label, 8, "middle", fill=color)
+    return out
+
+
+def render_fig12_system(out_path: Path) -> None:
+    """Figure 12: the two live paths. Ask: cache check first, small reader on a miss,
+    answer templated from verified facts. Ingest: small extractor, judges, targeted
+    retry, Claude only for what is still failing; new facts retire cached answers."""
+    blue, red, green = "#2563eb", _REJECT, "#059669"
+    width, height = 720, 206
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="system-ui, -apple-system, sans-serif">\n'
+        f'  <rect width="{width}" height="{height}" fill="#ffffff" />\n'
+    ]
+    # Ask path (top row).
+    svg.append(_text(8, 18, "ASK", 9, weight="bold", fill=_INK_3))
+    y, h = 28, 40
+    svg.append(_box(8, y, 70, h, "Question"))
+    svg.append(_box(98, y, 112, h, "Candidates", "MiniLM cosine ≥ τ", _INK_3))
+    svg.append(_box(230, y, 132, h, "Equivalence check", "two-way NLI, 70M", blue))
+    svg.append(_box(400, y, 118, h, "Small reader", "Qwen3.5-4B → key", _INK_3))
+    svg.append(_box(538, y, 174, h, "Answer from verified facts", "quoted evidence / not found", green))
+    svg.append(_arrow(78, y + h / 2, 98, y + h / 2))
+    svg.append(_arrow(210, y + h / 2, 230, y + h / 2))
+    svg.append(_arrow(362, y + h / 2, 400, y + h / 2, red, "miss"))
+    svg.append(_arrow(518, y + h / 2, 538, y + h / 2))
+    # Hit path: over the top of the reader to the answer.
+    svg.append(_line(296, y, 296, y - 12, blue, 1.2))
+    svg.append(_line(296, y - 12, 625, y - 12, blue, 1.2))
+    svg.append(_arrowhead(625, y, 0, 1, blue))
+    svg.append(_line(625, y - 12, 625, y - 6, blue, 1.2))
+    svg.append(_text(460, y - 15, "hit: serve the stored answer (no model call)", 8, "middle", fill=blue))
+    # Store on miss.
+    svg.append(_line(625, y + h, 625, y + h + 14, _INK_3, 1.0, "3,2"))
+    svg.append(_line(625, y + h + 14, 296, y + h + 14, _INK_3, 1.0, "3,2"))
+    svg.append(_line(296, y + h + 14, 296, y + h + 6, _INK_3, 1.0, "3,2"))
+    svg.append(_arrowhead(296, y + h, 0, -1, _INK_3))
+    svg.append(
+        _text(460, y + h + 25, "store question, key, answer, entity versions", 8, "middle", fill=_INK_3)
+    )
+    # Ingest path (bottom row).
+    y2 = 130
+    svg.append(_text(8, y2 - 10, "INGEST", 9, weight="bold", fill=_INK_3))
+    svg.append(_box(8, y2, 70, h, "Abstract"))
+    svg.append(_box(98, y2, 112, h, "Small extractor", "Qwen3.5-4B / gpt-oss", _INK_3))
+    svg.append(_box(230, y2, 132, h, "Judges", "NLI detector + schema", blue))
+    svg.append(_box(400, y2, 118, h, "Targeted retry", "then Claude if failing", _INK_3))
+    svg.append(_box(538, y2, 174, h, "Verified graph", "facts + evidence sentence", green))
+    svg.append(_arrow(78, y2 + h / 2, 98, y2 + h / 2))
+    svg.append(_arrow(210, y2 + h / 2, 230, y2 + h / 2))
+    svg.append(_arrow(362, y2 + h / 2, 400, y2 + h / 2, red, "fail"))
+    svg.append(_line(296, y2 + h, 296, y2 + h + 12, green, 1.2))
+    svg.append(_line(296, y2 + h + 12, 625, y2 + h + 12, green, 1.2))
+    svg.append(_line(625, y2 + h + 12, 625, y2 + h + 6, green, 1.2))
+    svg.append(_arrowhead(625, y2 + h, 0, -1, green))
+    svg.append(_text(460, y2 + h + 23, "pass", 8, "middle", fill=green))
+    # A repaired triple goes back through the judges.
+    svg.append(_line(459, y2, 459, y2 - 10, _INK_3, 1.0))
+    svg.append(_line(459, y2 - 10, 330, y2 - 10, _INK_3, 1.0))
+    svg.append(_line(330, y2 - 10, 330, y2 - 6, _INK_3, 1.0))
+    svg.append(_arrowhead(330, y2, 0, 1, _INK_3))
+    svg.append(_text(395, y2 - 13, "re-judge", 8, "middle", fill=_INK_3))
+    # Graph feeds the answer step; new facts retire cached answers.
+    svg.append(_line(690, y2, 690, y + h + 2, green, 1.2, "4,2"))
+    svg.append(_arrowhead(690, y + h, 0, -1, green))
+    svg.append(_text(684, 104, "new facts", 8, "end", fill=green))
+    svg.append(_text(684, 113, "retire cache", 8, "end", fill=green))
+    svg.append("</svg>\n")
+    out_path.write_text("".join(svg), encoding="utf-8")
+    print(f"Wrote {out_path.name}")
+
+
 def main() -> None:
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     runs = load_runs()
@@ -1301,6 +1458,10 @@ def main() -> None:
     render_fig8_headline(load_headline(), FIGURES_DIR / "fig8_recovered_vs_correct.svg")
     render_fig9_recall_funnel(FIGURES_DIR / "fig9_recall_funnel.svg")
     render_fig10_worked_example(FIGURES_DIR / "fig10_worked_example.svg")
+
+    # Verified semantic cache (reframe): pair-level trap pass rates and the system.
+    render_fig11_trap_pass(FIGURES_DIR / "fig11_trap_pass.svg")
+    render_fig12_system(FIGURES_DIR / "fig12_system.svg")
 
     export_pdfs(sorted(FIGURES_DIR.glob("*.svg")))
 

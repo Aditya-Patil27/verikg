@@ -290,3 +290,309 @@ Append here as things happen. Newest at the bottom. One line each.
 - **2026-08-19** — File created. No code, no corpus, no measurements. Repo at one commit `ae423b6`.
   `docs/LITERATURE.md` does not exist, so **zero citations are verified**.
 - **2026-10-08** — Offline analyses complete. Built `score_k_sweep.py` (k-sweep from trajectories), `score_regressions.py` (per-arm regression), `make_tables.py` (7 table pairs). Three new figures added to `make_figures.py` (fig1 architecture, fig3 retry efficiency, fig6 cost/recovered). Sections 5, 6, 7, 9 of this file filled with measured numbers from canonical runs. All decisions D-01 through D-12 resolved. Key finding: targeted recovers 20/27 rejected triples (placebo 5/27), but net gold gain is only +2 (targeted) vs -2 (placebo). O2/O3 not met — precision/recall CIs overlap. O4/O5 met — k=1 inflection at 1,986 tok/recovered. All test split discipline maintained (test never touched).
+- **2026-12-08** — Reframe to a verified semantic cache for small-model QA (section 11). The retry study becomes the "how the graph is built" appendix. Teammates write the paper from section 11; nothing in `main.tex` has changed yet.
+
+---
+
+## 11. Reframe (2026-12-07/08): verified semantic cache for small-model biomedical QA
+
+Decided by ap 2026-12-07: "reframe the paper", centred on small models; the demo is live
+questions + live abstracts; the Claude key may be used. Code is on branch
+`feat/verified-semcache` (commits `f9d5022` CellGemma pilot, `b30e947` cache). All runs below are
+under `runs/semcache/` and `runs/cascade/` (untracked except `results.json`, like other runs).
+
+### 11.1 The claim
+
+- **Problem.** A semantic cache serves a stored answer when a new question's embedding is close to an
+  old one. Biomedical questions come in near-miss pairs that embeddings cannot separate: "Does X
+  *increase* Y?" vs "Does X *decrease* Y?", a negation, subject/object reversed, a neighbouring entity.
+  A plain cache answers the near miss with the stored answer — and, behind a verified graph, with a
+  real citation attached.
+- **Fix.** Keep cosine similarity only to *propose* candidates; serve a hit only if a small
+  cross-encoder judges the two questions equivalent **in both directions**. Checked per hit, not as
+  an aggregate error bound (that is the difference from vCache).
+- **Small models end to end.** Qwen3.5-4B (local, Ollama) reads questions into keys and extracts facts
+  from abstracts; Claude only as fallback.
+- **Link to the old paper.** The retry study found "recovered is not correct" (passing a check is not
+  being right). Same lesson here: "similar is not the same". So the cache is scored against true
+  keys, never against what it accepts. Working title used in a draft: *Similar Is Not the Same:
+  Verified Semantic Caching for Small-Model Biomedical Question Answering* (suggestion only).
+
+### 11.2 System (as built — describe exactly this)
+
+- **Graph.** Facts `(s, r, o)` + evidence sentence. A fact enters only if it passed VeriKG's judges
+  (NLI groundedness detector + SHACL-subset schema verifier). Seeded from every accepted candidate of
+  the 29 research-grade BioRED **dev** runs (`research_grade_runs` + `seed_index` in
+  `src/verikg/qa/build.py`): **1,477 facts, 1,427 entity names**. Note: accepted includes repaired
+  triples, which the retry study shows are less often gold.
+- **Key.** A reader model maps a question to `(subject, relation, object, negated)` as JSON
+  (`src/verikg/qa/parse.py`); names normalised to graph names by containment + abbreviation table
+  (`normalise_key`). Readers: `qwen3.5:4b` (Ollama, thinking none), `openai/gpt-oss-20b` (Groq,
+  thinking low), `claude-haiku-5-5` (large reference). Live demo: Claude only when the small reader
+  returns nothing usable.
+- **Answer.** Templated from facts, never generated (`answer_for` in `src/verikg/qa/service.py`):
+  supported / contradicted (opposite relation, e.g. decreases for increases) / conflicting / related /
+  not_found; each fact quoted with its evidence sentence. Unknown entity → not found.
+- **Cache entry.** Question, MiniLM embedding (`sentence-transformers/all-MiniLM-L6-v2`), stored key,
+  answer, entity versions. Lookup: candidates with cosine ≥ τ (`src/verikg/qa/semcache.py`).
+  Modes compared:
+  - `exact` — identical normalised text;
+  - `plain` — most similar candidate (the usual semantic cache; no version check);
+  - `key` (rules baseline) — hand-written local reader (entity lexicon + verb rules, **tuned on dev
+    questions**) must give the same key as stored, and the stored entry must have been confirmed by
+    the same rules when stored. ap's worry (2026-12-07): this looks like a DB index, not ML — keep it
+    as a baseline only;
+  - `nli` (**the method**) — top-3 candidates; serve the first with
+    `min(P(q⇒q'), P(q'⇒q)) ≥ 0.5`.
+  - `key` and `nli` refuse a hit if any entity gained a fact since storing (new evidence retires
+    old answers).
+- **Equivalence checker.** `cross-encoder/nli-deberta-v3-xsmall` (~70M params, fp32 file 283 MB),
+  fine-tuned by `scripts/train_equiv.py` on pairs from the **dev** benchmark only, no human labels:
+  same-fact questions = entailment; vs flip/negated = contradiction; vs reverse/swap = neutral;
+  trap vs other trap = neutral; both orders. 3 epochs, lr 3e-5, seed 20261207. Output
+  `data/equiv_out/xsmall-ft` (local, not in git).
+  - **v1** (`xsmall-ft-v1`, 2026-12-07 23:28): 3,520 train / 616 val pairs, no trap–trap pairs.
+  - **v2** (`xsmall-ft`, 2026-12-08 00:01): 4,480 train / 784 val (15% of dev facts held out); adds
+    trap–trap pairs. **v2 is the method.**
+  - Zero-shot baseline: the same base model before fine-tuning (`nli-zs`).
+
+### 11.3 Benchmark (`scripts/make_semcache_queries.py`)
+
+- Facts sampled from the graph with a relation that has an opposite (increases/decreases,
+  activates/inhibits, causes/prevents), names 1–5 words. One Claude Sonnet 5.5 call per fact writes 8
+  yes/no questions using the entity names as given: `base`, `para1..3` (≥1 passive), and four traps
+  `flip`, `negated`, `reverse`, `swap` (object replaced by another graph entity). **True keys fixed by
+  construction**, not by the writer.
+- Sets, facts disjoint (checked 2026-12-08, 0 overlap in every pair of sets):
+
+  | set | file | facts | questions | writer | role |
+  |---|---|---|---|---|---|
+  | dev | `queries.jsonl` | 94 | 752 | Sonnet 5.5 | rule lexicon + checker training |
+  | test | `queries_test.jsonl` | 150 | 1,200 | Sonnet 5.5 | used once with v1 → no longer clean |
+  | final | `queries_final.jsonl` | 150 | 1,200 | Sonnet 5.5 | **headline** |
+  | shift | `queries_shift.jsonl` | 53 | 424 | gpt-oss-120b | different writer |
+
+- **Order of events (must be disclosed).** Test was scored with checker v1; it served trap questions
+  for *other traps of the same fact* (e.g. "does X not increase Y" ↔ "does X decrease Y"). The fix
+  (v2 = add trap–trap pairs, still dev-only data) was chosen after seeing that. So test is a second
+  dev set. The final set was written (23:47) **before** v2 was trained (00:01), and no code, prompt or
+  model changed after it was first scored. Only the CI code in `eval_semcache.py` (measurement) was
+  added on 2026-12-08.
+
+### 11.4 Protocol
+
+- **Replay** (`scripts/eval_semcache.py simulate`): questions in a random order into an empty cache, 5
+  orders (seeds 0–4). Miss → reader's key used, answered, stored. Hit → stored key used. **Right** iff
+  the key used equals the true key. So a cache only adds error by a hit whose stored key differs.
+  Metrics: accuracy, hit rate, **wrong-hit rate** (wrong hits / hits), wrong answers from cache
+  (wrong hits / all questions), reader calls, reader seconds. 95% CIs: bootstrap over facts (1,000
+  resamples), each fact's questions in all 5 orders kept together (`fact_bootstrap`, added
+  2026-12-08). τ = 0.85 main; 0.8 and 0.9 also run.
+- **Pairs** (`scripts/eval_equiv_pairs.py`): every ordered pair within a fact — same (base+paras, 12
+  per fact), same vs each trap (both orders), trap vs trap. Pass rate = share called "same question".
+  Isolates the cache decision from the reader.
+
+### 11.5 Results
+
+**Pairs, final set** (`runs/semcache/pairs_final.json`, 150 facts, 4,200 pairs; % called "same"):
+
+| method | same ↑ | flip ↓ | negated ↓ | reverse ↓ | swap ↓ | trap–trap ↓ |
+|---|---|---|---|---|---|---|
+| cosine ≥ 0.85 (plain cache) | 96.2 | 96.8 | 98.2 | 98.3 | 0.7 | 49.9 |
+| cosine ≥ 0.9 | 87.7 | 86.3 | 93.2 | 91.7 | 0.7 | 48.2 |
+| NLI zero-shot | 89.1 | 0.0 | 0.2 | 49.5 | 8.5 | 0.7 |
+| NLI fine-tuned v1 | 98.7 | 0.0 | 0.0 | 1.8 | 0.7 | 11.2 |
+| **NLI fine-tuned v2 (method)** | **98.1** | **0.2** | **0.0** | **0.3** | **0.8** | **0.0** |
+
+- Cosine cannot separate flip/negated/reverse at any threshold that keeps paraphrases (raising τ
+  to 0.9 loses 9 points of paraphrases and still passes 86–93% of those traps). Swapped entities are
+  the one trap cosine handles.
+- Zero-shot NLI already blocks flip/negation but passes half of reversed questions.
+**Pairs, test and shift, re-scored 2026-12-08 with v1 and v2** (`pairs_test.json`,
+`pairs_shift.json`; the v1-only files from 2026-12-07 are kept as `pairs_*_v1only.json`):
+
+| set | method | same ↑ | flip ↓ | negated ↓ | reverse ↓ | swap ↓ | trap–trap ↓ |
+|---|---|---|---|---|---|---|---|
+| test (150 facts, 4,200 pairs) | cosine ≥ 0.85 | 95.3 | 96.0 | 97.5 | 97.8 | 0.3 | 49.4 |
+| | NLI zero-shot | 91.3 | 0.3 | 0.0 | 52.3 | 6.0 | 1.0 |
+| | NLI v1 | 99.7 | 0.0 | 0.0 | 1.3 | 0.3 | 12.7 |
+| | **NLI v2** | **99.9** | **0.2** | **0.0** | **0.3** | **0.2** | **0.0** |
+| shift (53 facts, 1,484 pairs; gpt-oss-120b writer) | cosine ≥ 0.85 | 94.3 | 95.8 | 96.7 | 97.6 | 1.9 | 50.9 |
+| | NLI zero-shot | 93.1 | 0.0 | 0.0 | 51.4 | 11.3 | 0.9 |
+| | NLI v1 | 98.1 | 0.0 | 0.0 | 0.5 | 0.9 | 11.6 |
+| | **NLI v2** | **96.9** | **0.0** | **0.0** | **1.4** | **5.2** | **0.0** |
+
+- **Do not write "under 1% of every trap, also for a different writer".** With v2, the different-writer
+  set passes 5.2% of swapped-entity traps (v1: 0.9%) and 96.9% of paraphrases (v1 98.1%). Adding
+  trap–trap pairs fixed trap–trap (11.6 → 0.0) but cost some swap robustness on the other writer.
+  The shift set is small (53 facts), so 5.2% is a handful of facts; no CI computed.
+- Test is not clean for v2 (11.3), so its 0.0–0.3% trap rates are optimistic; final is the headline.
+
+**Replay, dev** (`runs/semcache/results.json`, 752 q, τ=0.85, older run: `verified` = the rule key mode
+of that day): plain wrong-hit 79.3% (Qwen) / 76.7% (Haiku); rule key 1.6% / 1.6%. Accuracy no-cache
+86.4% (Qwen) / 93.0% (Haiku). Dev — tuning set, not for headline.
+
+**Replay, test with v1 checker** (`results_test.json` before 2026-12-08; copy kept as scratch, τ=0.85,
+1,200 q). Qwen reader: no cache acc 88.6%; plain acc 40.9%, hit 73.8%, wrong-hit 77.0%; rule key acc
+91.6%, hit 24.5%, wrong-hit 2.8%; NLI zero-shot acc 79.4%, wrong-hit 41.8%; NLI-ft **v1** acc 79.9%,
+wrong-hit 35.8% (flip and negated questions served from other traps: ~56 of 150 each). Haiku reader:
+no cache 91.8%; plain 41.3% / wrong-hit 76.5%; rule key 92.5% / 2.9%. This is the failure that led to
+v2 — report it in the appendix as the reason for the trap–trap pairs.
+
+**Replay, final set (headline)** — `runs/semcache/results_final.json`, run 2026-12-08, 1,200 q,
+5 orders, τ = 0.85, θ = 0.5, checker v2. Brackets: 95% bootstrap over facts.
+
+| reader | cache | accuracy | hit rate | wrong-hit rate | reader calls | reader s |
+|---|---|---|---|---|---|---|
+| Qwen3.5-4B | none | 87.4 [85.3, 89.5] | — | — | 1,200 | 1,155 |
+| Qwen3.5-4B | exact | 87.4 | 0.1 | 0.0 | 1,199 | 1,154 |
+| Qwen3.5-4B | plain | 39.6 [37.8, 41.4] | 74.6 | 77.9 [75.8, 79.8] | 305 | 293 |
+| Qwen3.5-4B | rule key | 90.8 [88.9, 92.7] | 25.0 | 2.3 [0.3, 5.1] | 900 | 865 |
+| Qwen3.5-4B | NLI zero-shot | 79.2 [77.0, 81.5] | 38.7 | 40.2 [36.7, 43.7] | 735 | 714 |
+| Qwen3.5-4B | **NLI v2 (method)** | **88.0 [85.7, 90.3]** | **32.6** | **18.7 [14.4, 23.1]** | **809** | **782** |
+| Haiku 5.5 | none | 94.0 [92.0, 95.7] | — | — | 1,200 | 1,605 |
+| Haiku 5.5 | plain | 41.5 [39.7, 43.3] | 74.8 | 76.2 [74.1, 78.2] | 302 | 381 |
+| Haiku 5.5 | rule key | 94.7 [92.8, 96.3] | 26.9 | 2.2 [0.3, 5.0] | 878 | 1,169 |
+| Haiku 5.5 | NLI zero-shot | 82.8 [80.6, 85.0] | 39.1 | 37.2 [33.7, 40.8] | 730 | 950 |
+| Haiku 5.5 | **NLI v2 (method)** | **93.0 [90.8, 95.0]** | **33.0** | **12.5 [8.4, 17.1]** | **805** | **1,048** |
+| gpt-oss-20b | none | 85.8 [83.6, 87.9] | — | — | 1,200 | 3,983* |
+| gpt-oss-20b | plain | 38.6 [36.7, 40.4] | 74.8 | 78.8 [76.8, 80.8] | 303 | 989* |
+| gpt-oss-20b | rule key | 90.5 [88.6, 92.4] | 24.3 | 1.9 [0.1, 4.8] | 908 | 3,018* |
+| gpt-oss-20b | NLI zero-shot | 77.8 [75.3, 80.2] | 39.1 | 44.3 [40.5, 48.2] | 731 | 2,432* |
+| gpt-oss-20b | **NLI v2 (method)** | **86.8 [84.4, 89.0]** | **32.9** | **23.1 [18.9, 27.9]** | **805** | **2,679*** |
+
+\* gpt-oss-20b reader seconds include Groq free-tier rate-limit waits; not comparable with the other
+readers. gpt-oss-20b trap questions served wrong (of 600): plain 385.2, NLI zero-shot 64.6, NLI v2 9.0,
+rule key 0.0.
+
+τ = 0.8 and 0.9 change little (same file): plain wrong-hit 77.5–78.5% (Qwen) at every τ; NLI v2
+16.5–19.7%.
+
+**Where the wrong hits come from** (same file, `by_kind`, τ = 0.85, mean per order):
+
+| reader | cache | trap questions served a wrong answer (of 600) | wrong hits on same-fact questions |
+|---|---|---|---|
+| Qwen | plain | 383.8 (64.0%) | 313.2 of 506.2 hits |
+| Qwen | rule key | 0.0 | 6.8 of 299.2 |
+| Qwen | NLI zero-shot | 65.0 (10.8%) | 121.8 of 392.6 |
+| Qwen | **NLI v2** | **8.8 (1.5%)** | **64.4 of 381.6** |
+| Haiku | plain | 389.8 (65.0%) | 294.8 of 507.0 |
+| Haiku | rule key | 0.0 | 7.2 of 320.8 |
+| Haiku | NLI v2 | 8.8 (1.5%) | 40.6 of 386.0 |
+
+Reading: the learned check almost removes trap confusion (64% → 1.5% of trap questions). Its
+remaining wrong hits are mostly on base/paraphrase questions, and they are lower with the better
+reader (Qwen 64.4, Haiku 40.6).
+
+**Diagnosis of the NLI v2 wrong hits** (2026-12-08, one-off script `diag_wronghits.py`, not in the
+repo: same replay, final set, 5 orders, τ = 0.85; for each wrong hit, was the stored key a misread of
+the stored question itself, or right for it, i.e. a different-meaning question was matched?).
+Qwen reader, mean per order, 73.2 wrong hits in total:
+
+| wrong hit | per order | share |
+|---|---|---|
+| paraphrase of the **same fact**, stored key a **misread** (reader error inherited) | 53.6 | 73% |
+| other fact, stored key a misread | 5.6 | 8% |
+| stored key right for its own question → **cache confusion** | 14.0 | 19% |
+| ↳ of which a question about another fact | 11.6 | |
+| ↳ of which same fact, trap ↔ paraphrase | 2.4 | |
+
+So 81% of the method's wrong hits are the reader's own mistakes served again; true cache
+confusions are 14.0 of about 391 hits per order (3.6%). Haiku reader: 49.4 wrong hits per order;
+inherited misreads 35.0 (71%: same fact 29.4, other fact 5.6), cache confusions 14.4 (29%) of about
+396 hits (3.6%). The confusion counts are nearly identical for the two readers (the cache decision
+does not depend on the reader); the inherited part shrinks with the better reader. Caveat: the
+"other fact, misread" counts are also identical for both readers (3.6 and 2.0), which suggests
+entity-name normalisation (stored keys are normalised to graph names, true keys are not) rather
+than reading — not checked. The rule
+key avoids inherited misreads because it serves only entries whose stored key its own rules
+confirmed (two independent readers agree). **Obvious next step, not run:** store an entry only when
+the reader's key is confirmed by a second read (e.g. the checker or a second model) — this is the
+same "two readers agree" filter without the hand-written lexicon.
+
+**Honest summary for the paper:** with the learned check, the cache no longer lowers accuracy
+(Qwen 88.0 vs 87.4 no cache; Haiku 93.0 vs 94.0, CIs overlap) and saves about a third of reader calls
+(809 vs 1,200), while a plain cache drops accuracy by more than half. The hand-written rule key is
+still more precise (wrong-hit 2.3%) at a lower hit rate (25%); the learned check is not better than
+the rules on this benchmark — it is the version without a hand-tuned lexicon.
+
+**Small reader vs large reader:** no-cache accuracy = reader accuracy. Final: Qwen3.5-4B 87.4%
+[85.3, 89.5], gpt-oss-20b 85.8% [83.6, 87.9], Haiku 94.0% [92.0, 95.7]; test 88.6% vs 91.8%; dev 86.4% vs 93.0%. So the 4B model is
+6.6 points behind on final. Qwen runs free on the laptop; mean reader time on final 0.96 s/question
+(Qwen, 1,155 s) vs 1.34 s (Haiku API, 1,605 s) — wall-clock on one machine, not a latency study.
+
+**Small model first on real abstracts** — `runs/cascade/results_qwen4b.json`, run 2026-12-08
+(`scripts/eval_cascade.py run --small qwen4b`), 19 PubMed abstracts from 2025–26
+(`runs/cascade/abstracts.jsonl`). Cascade = Qwen3.5-4B → judges → targeted retry → Sonnet 5.5 on the
+same abstract for what is still missing; vs Sonnet 5.5 alone with the same judges and retry.
+
+| system | facts in graph | from Qwen | from Sonnet | abstracts that needed Sonnet |
+|---|---|---|---|---|
+| cascade | 147 | 61 | 86 | 16 of 19 |
+| Sonnet alone | 98 | — | 98 | 19 of 19 |
+
+- Qwen proposed 115 triples; 80 failed the judges on the first try; 63 accepted after retry.
+  Sonnet: 96 proposed in the cascade, 6 failed first try, 93 accepted; alone 102 / 6 / 99.
+- **Negative result: the small model did not take the work off Claude.** Claude was still called on 16
+  of 19 abstracts.
+- **More facts is not better facts:** these abstracts have no gold, so fact quality is not measured.
+  The cascade has more facts because Sonnet runs after Qwen and adds what it finds.
+- **Do not compare cost or time between the two rows.** Sonnet-alone ran second and replayed 27 of 30
+  Sonnet calls from the response cache the cascade had just filled (3 live calls, 168.7 s vs
+  1,831.2 s). The cost meter also sums Qwen and Sonnet tokens in the cascade row. A fair cost
+  comparison needs Sonnet-alone run first or with the cache off — not done.
+- Spend: cascade 214,793 input / 55,590 output tokens over 201 calls (Qwen + Sonnet together).
+
+### 11.6 CellGemma (dropped to one Future Work sentence)
+
+Zero-shot CellGemma as a cell-level verifier, dev gate. Modal A10 bf16, 140/140 generations
+(`runs/cellgemma_modal_resume/`). Coverage 5/89 claims (5.6%), 84 absent, 5/5 agree; **gate FAIL**
+(needs ≥ 30 direction calls; `scripts/score_cellgemma.py`). Why absent: the model returns only its
+top-1,000 genes for one lung line (A549, Tahoe controls, 0.5 µM); claimed genes are brain/hormone/
+immune genes that a lung tumour line barely expresses; 59 of 89 claims are from rat/mouse studies.
+Per the pre-set stop rule: one Future Work sentence, nothing built further.
+
+### 11.7 Figures (`make figures`, i.e. `uv run --with svglib python scripts/make_figures.py`)
+
+- `fig12_system` — the two live paths (ask: candidates → equivalence check → hit or small reader →
+  answer from verified facts; ingest: small extractor → judges → targeted retry → Claude → graph; new
+  facts retire cached answers). Suggested Figure 1.
+- `fig11_trap_pass` — pair pass rates by pair type for cosine ≥ 0.85, NLI zero-shot, NLI v2, from
+  `pairs_final.json`. The headline picture.
+- Old fig1–fig10 belong to the retry-study appendix.
+
+### 11.8 Citations
+
+15 new verified entries are in `paper/references.bib`, each with the claim it supports in
+`docs/LITERATURE.md` §7: vCache (closest; aggregate bound, not per hit), GPTCache, MeanCache,
+Cui 2026 (error budget), Zhang 2026 (similarity is not validity), negation blindness (Cao 2025,
+Anschütz 2023), cascades (FrugalGPT, Hybrid LLM, Dekoninck 2024), KG-grounded QA (R3, KnowGuard),
+DeBERTaV3, MiniLM, Sentence-BERT. **Not found:** any paper measuring cache false hits on negated or
+entity-swapped questions — our measurement is the evidence; say so, don't cite around it.
+
+### 11.9 Limitations to disclose
+
+- Questions are generated from graph facts by an LLM, not typed by users; the shift set (different
+  writer) is the only style check, and it is small (53 facts).
+- Test was used to choose the v2 fix (11.3); the final set is the only clean held-out set.
+- The cache cannot fix a misread: an NLI hit reuses the stored key, so a reader error on the stored
+  question is served again (seen as wrong hits on `base`/`para` questions). The rule key avoids this
+  only through its "confirmed" filter.
+- One graph (BioRED dev runs), six relations with opposites, yes/no questions only.
+- The graph includes repaired triples, which the retry study shows are less often gold; the cache
+  benchmark scores keys, not the truth of facts.
+- The rule key lexicon was tuned on dev questions.
+- Reader time is wall-clock on one laptop (Qwen) and an API (Haiku), not a controlled latency study.
+
+### 11.10 Decisions the paper will have to justify
+
+- Why a learned check and not the rule key, when the rule key scores well: the rules are a
+  hand-tuned lexicon (DB-like, ap 2026-12-07); the checker is learned from generated pairs with no
+  labels and mostly transfers to another writer (shift: flip/negated 0%, reverse 1.4%, but swap 5.2%).
+Report the rule key as a strong baseline, not hide it; on the final replay it is more precise.
+- Why two-way entailment: same meaning = each question entails the other. Rationale only; a
+  one-way ablation was **not run**.
+- Why θ = 0.5: fixed, never tuned. The 15% held-out dev facts in `train_equiv.py` only report pass
+  rates at 0.5 per epoch (the script's docstring says "to pick the threshold", but no threshold is
+  picked).
+- Why disjoint facts per set and not disjoint questions: a cache sees many questions per fact.

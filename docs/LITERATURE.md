@@ -301,6 +301,36 @@ names them without a citation rather than invent one.
 
 ---
 
+## 7. Verified semantic caching (paper reframe, 2026-12-08)
+
+Items 1–12 were checked 2026-12-07 against the arXiv API (title, authors,
+abstract) or the ACL Anthology page; items 13–15 on 2026-12-08 against
+export.arxiv.org. Venue is given only where the paper or the Anthology page
+states it; everything else is cited as a preprint.
+
+| Key | Source | Supports |
+|---|---|---|
+| `schroeder2026vcache` | Schroeder et al., ICLR 2026 (PDF header), arXiv:2502.03771 | vCache: user-set error bound δ, online-learned per-embedding threshold. "Verified" there is a statistical bound on *aggregate* error, not a check of each hit; our check is per hit. |
+| `bang2023gptcache` | Bang, NLP-OSS 2023, 212–218, doi:10.18653/v1/2023.nlposs-1.24 | GPTCache: the open-source embedding-similarity cache in front of an LLM API. |
+| `gill2024meancache` | Gill et al., arXiv:2403.02694 | MeanCache: existing caches have "unacceptable false hit-and-miss rates"; federated similarity model. |
+| `cui2026surplus` | Cui, Ma & Tang, arXiv:2611.02498 | Fixed thresholds break the error budget on new query streams; vCache realises 12–55% of δ. |
+| `zhang2026validity` | Zhang et al., arXiv:2609.35908 | Similarity is not validity: embeddings lose what separates a valid from an invalid hit (adversarial poisoning setting, not natural near-misses). |
+| `cao2025negation` | Cao, arXiv:2504.00584 | Universal text embeddings show "a significant lack of negation awareness". |
+| `anschutz2023negation` | Anschütz, Lozano & Groh, arXiv:2307.13989 | LM-based metrics and sentence transformers underestimate negation; CANNOT dataset. |
+| `chen2023frugalgpt` | Chen, Zaharia & Zou, arXiv:2305.05176 | LLM cascades and cost-aware model selection (venue not verified). |
+| `ding2024hybrid` | Ding et al., arXiv:2404.14618 | Router sends a query to a small or large model by predicted difficulty. |
+| `dekoninck2024unified` | Dekoninck, Baader & Vechev, arXiv:2410.10347 | Unified routing and cascading; quality estimators are the critical factor. |
+| `toroghi2024r3` | Toroghi et al., arXiv:2403.01390 | Grounding each reasoning step on KG triples so it can be verified (no abstention). |
+| `dang2025knowguard` | Dang et al., arXiv:2509.24816 | Explore a medical KG, abstain when evidence is insufficient. |
+| `he2021debertav3` | He, Gao & Chen, arXiv:2111.09543 | DeBERTaV3, the backbone of our equivalence checker (xsmall). |
+| `wang2020minilm` | Wang et al., arXiv:2002.10957 | MiniLM, the backbone of the embedding model the plain cache uses. |
+| `reimers2019sbert` | Reimers & Gurevych, EMNLP 2019 (arXiv comment), arXiv:1908.10084 | Sentence-BERT: sentence embeddings compared by cosine similarity. |
+
+Not found: a paper that measures semantic-cache false hits on negated or
+entity-swapped questions specifically. Our measurement is the evidence.
+
+---
+
 ## ⚠️ Claims we make that are NOT yet sourced
 
 Be honest about these at review. An evaluator who asks for the citation and

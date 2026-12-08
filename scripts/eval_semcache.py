@@ -119,6 +119,8 @@ def replay(
     )
     c: Counter[str] = Counter()
     by_kind: dict[str, Counter[str]] = defaultdict(Counter)
+    #: Per fact: [questions, right, hits, wrong hits]. Facts are the resampling unit for CIs.
+    by_group: dict[int, list[int]] = defaultdict(lambda: [0, 0, 0, 0])
     lookup_ms: list[float] = []
     for i in order:
         q = queries[i]
@@ -148,6 +150,11 @@ def replay(
         c["right"] += right
         by_kind[kind]["n"] += 1
         by_kind[kind]["right"] += right
+        g = by_group[q["group"]]
+        g[0] += 1
+        g[1] += right
+        g[2] += hit is not None
+        g[3] += hit is not None and used.canonical() != truth.canonical()
     n = len(order)
     return {
         "n": n,
@@ -159,6 +166,7 @@ def replay(
         "model_seconds": c["model_ms"] / 1000,
         "lookup_ms_mean": float(np.mean(lookup_ms)) if lookup_ms else 0.0,
         "by_kind": {k: dict(v) for k, v in by_kind.items()},
+        "by_group": dict(by_group),
     }
 
 
@@ -193,7 +201,26 @@ def mean_runs(runs: list[dict[str, Any]]) -> dict[str, Any]:
         }
     out["by_kind"] = kinds
     out["n_orders"] = len(runs)
+    out["ci95"] = fact_bootstrap(runs)
     return out
+
+
+def fact_bootstrap(runs: list[dict[str, Any]], n_boot: int = 1000, seed: int = 0) -> dict[str, list[float]]:
+    """95% intervals for accuracy, hit rate and wrong-hit rate, resampling facts.
+
+    Each fact's counts are summed over all orders first, so one resample draws whole
+    facts (all their questions, in every order), never single questions.
+    """
+    groups = sorted(runs[0]["by_group"])
+    tot = np.array([[sum(r["by_group"][g][j] for r in runs) for j in range(4)] for g in groups], dtype=float)
+    rng = np.random.default_rng(seed)
+    stats: dict[str, list[float]] = {"accuracy": [], "hit_rate": [], "wrong_hit_rate": []}
+    for _ in range(n_boot):
+        s = tot[rng.integers(0, len(groups), len(groups))].sum(axis=0)
+        stats["accuracy"].append(s[1] / s[0])
+        stats["hit_rate"].append(s[2] / s[0])
+        stats["wrong_hit_rate"].append(s[3] / max(s[2], 1.0))
+    return {k: [float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))] for k, v in stats.items()}
 
 
 def cmd_simulate(args: argparse.Namespace) -> None:

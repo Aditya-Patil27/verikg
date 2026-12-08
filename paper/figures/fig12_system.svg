@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 206" font-family="system-ui, -apple-system, sans-serif">
+  <rect width="720" height="206" fill="#ffffff" />
+  <text x="8.0" y="18.0" font-size="9" text-anchor="start" fill="#6b7280" font-weight="bold">ASK</text>
+  <rect x="8.0" y="28.0" width="70.0" height="40.0" rx="4" fill="#ffffff" stroke="#111827" stroke-width="1.2" />
+  <text x="43.0" y="48.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Question</text>
+  <rect x="98.0" y="28.0" width="112.0" height="40.0" rx="4" fill="#ffffff" stroke="#6b7280" stroke-width="1.2" />
+  <text x="154.0" y="45.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Candidates</text>
+  <text x="154.0" y="57.0" font-size="8" text-anchor="middle" fill="#6b7280">MiniLM cosine ≥ τ</text>
+  <rect x="230.0" y="28.0" width="132.0" height="40.0" rx="4" fill="#ffffff" stroke="#2563eb" stroke-width="1.2" />
+  <text x="296.0" y="45.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Equivalence check</text>
+  <text x="296.0" y="57.0" font-size="8" text-anchor="middle" fill="#6b7280">two-way NLI, 70M</text>
+  <rect x="400.0" y="28.0" width="118.0" height="40.0" rx="4" fill="#ffffff" stroke="#6b7280" stroke-width="1.2" />
+  <text x="459.0" y="45.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Small reader</text>
+  <text x="459.0" y="57.0" font-size="8" text-anchor="middle" fill="#6b7280">Qwen3.5-4B → key</text>
+  <rect x="538.0" y="28.0" width="174.0" height="40.0" rx="4" fill="#ffffff" stroke="#059669" stroke-width="1.2" />
+  <text x="625.0" y="45.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Answer from verified facts</text>
+  <text x="625.0" y="57.0" font-size="8" text-anchor="middle" fill="#6b7280">quoted evidence / not found</text>
+  <line x1="78.0" y1="48.0" x2="92.0" y2="48.0" stroke="#374151" stroke-width="1.2" />
+  <polygon points="98.0,48.0 90.0,52.0 90.0,44.0" fill="#374151" />
+  <line x1="210.0" y1="48.0" x2="224.0" y2="48.0" stroke="#374151" stroke-width="1.2" />
+  <polygon points="230.0,48.0 222.0,52.0 222.0,44.0" fill="#374151" />
+  <line x1="362.0" y1="48.0" x2="394.0" y2="48.0" stroke="#be123c" stroke-width="1.2" />
+  <polygon points="400.0,48.0 392.0,52.0 392.0,44.0" fill="#be123c" />
+  <text x="381.0" y="44.0" font-size="8" text-anchor="middle" fill="#be123c">miss</text>
+  <line x1="518.0" y1="48.0" x2="532.0" y2="48.0" stroke="#374151" stroke-width="1.2" />
+  <polygon points="538.0,48.0 530.0,52.0 530.0,44.0" fill="#374151" />
+  <line x1="296.0" y1="28.0" x2="296.0" y2="16.0" stroke="#2563eb" stroke-width="1.2" />
+  <line x1="296.0" y1="16.0" x2="625.0" y2="16.0" stroke="#2563eb" stroke-width="1.2" />
+  <polygon points="625.0,28.0 621.0,20.0 629.0,20.0" fill="#2563eb" />
+  <line x1="625.0" y1="16.0" x2="625.0" y2="22.0" stroke="#2563eb" stroke-width="1.2" />
+  <text x="460.0" y="13.0" font-size="8" text-anchor="middle" fill="#2563eb">hit: serve the stored answer (no model call)</text>
+  <line x1="625.0" y1="68.0" x2="625.0" y2="82.0" stroke="#6b7280" stroke-width="1.0" stroke-dasharray="3,2" />
+  <line x1="625.0" y1="82.0" x2="296.0" y2="82.0" stroke="#6b7280" stroke-width="1.0" stroke-dasharray="3,2" />
+  <line x1="296.0" y1="82.0" x2="296.0" y2="74.0" stroke="#6b7280" stroke-width="1.0" stroke-dasharray="3,2" />
+  <polygon points="296.0,68.0 300.0,76.0 292.0,76.0" fill="#6b7280" />
+  <text x="460.0" y="93.0" font-size="8" text-anchor="middle" fill="#6b7280">store question, key, answer, entity versions</text>
+  <text x="8.0" y="120.0" font-size="9" text-anchor="start" fill="#6b7280" font-weight="bold">INGEST</text>
+  <rect x="8.0" y="130.0" width="70.0" height="40.0" rx="4" fill="#ffffff" stroke="#111827" stroke-width="1.2" />
+  <text x="43.0" y="150.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Abstract</text>
+  <rect x="98.0" y="130.0" width="112.0" height="40.0" rx="4" fill="#ffffff" stroke="#6b7280" stroke-width="1.2" />
+  <text x="154.0" y="147.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Small extractor</text>
+  <text x="154.0" y="159.0" font-size="8" text-anchor="middle" fill="#6b7280">Qwen3.5-4B / gpt-oss</text>
+  <rect x="230.0" y="130.0" width="132.0" height="40.0" rx="4" fill="#ffffff" stroke="#2563eb" stroke-width="1.2" />
+  <text x="296.0" y="147.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Judges</text>
+  <text x="296.0" y="159.0" font-size="8" text-anchor="middle" fill="#6b7280">NLI detector + schema</text>
+  <rect x="400.0" y="130.0" width="118.0" height="40.0" rx="4" fill="#ffffff" stroke="#6b7280" stroke-width="1.2" />
+  <text x="459.0" y="147.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Targeted retry</text>
+  <text x="459.0" y="159.0" font-size="8" text-anchor="middle" fill="#6b7280">then Claude if failing</text>
+  <rect x="538.0" y="130.0" width="174.0" height="40.0" rx="4" fill="#ffffff" stroke="#059669" stroke-width="1.2" />
+  <text x="625.0" y="147.0" font-size="9.5" text-anchor="middle" fill="#111827" font-weight="bold">Verified graph</text>
+  <text x="625.0" y="159.0" font-size="8" text-anchor="middle" fill="#6b7280">facts + evidence sentence</text>
+  <line x1="78.0" y1="150.0" x2="92.0" y2="150.0" stroke="#374151" stroke-width="1.2" />
+  <polygon points="98.0,150.0 90.0,154.0 90.0,146.0" fill="#374151" />
+  <line x1="210.0" y1="150.0" x2="224.0" y2="150.0" stroke="#374151" stroke-width="1.2" />
+  <polygon points="230.0,150.0 222.0,154.0 222.0,146.0" fill="#374151" />
+  <line x1="362.0" y1="150.0" x2="394.0" y2="150.0" stroke="#be123c" stroke-width="1.2" />
+  <polygon points="400.0,150.0 392.0,154.0 392.0,146.0" fill="#be123c" />
+  <text x="381.0" y="146.0" font-size="8" text-anchor="middle" fill="#be123c">fail</text>
+  <line x1="296.0" y1="170.0" x2="296.0" y2="182.0" stroke="#059669" stroke-width="1.2" />
+  <line x1="296.0" y1="182.0" x2="625.0" y2="182.0" stroke="#059669" stroke-width="1.2" />
+  <line x1="625.0" y1="182.0" x2="625.0" y2="176.0" stroke="#059669" stroke-width="1.2" />
+  <polygon points="625.0,170.0 629.0,178.0 621.0,178.0" fill="#059669" />
+  <text x="460.0" y="193.0" font-size="8" text-anchor="middle" fill="#059669">pass</text>
+  <line x1="459.0" y1="130.0" x2="459.0" y2="120.0" stroke="#6b7280" stroke-width="1.0" />
+  <line x1="459.0" y1="120.0" x2="330.0" y2="120.0" stroke="#6b7280" stroke-width="1.0" />
+  <line x1="330.0" y1="120.0" x2="330.0" y2="124.0" stroke="#6b7280" stroke-width="1.0" />
+  <polygon points="330.0,130.0 326.0,122.0 334.0,122.0" fill="#6b7280" />
+  <text x="395.0" y="117.0" font-size="8" text-anchor="middle" fill="#6b7280">re-judge</text>
+  <line x1="690.0" y1="130.0" x2="690.0" y2="70.0" stroke="#059669" stroke-width="1.2" stroke-dasharray="4,2" />
+  <polygon points="690.0,68.0 694.0,76.0 686.0,76.0" fill="#059669" />
+  <text x="684.0" y="104.0" font-size="8" text-anchor="end" fill="#059669">new facts</text>
+  <text x="684.0" y="113.0" font-size="8" text-anchor="end" fill="#059669">retire cache</text>
+</svg>
