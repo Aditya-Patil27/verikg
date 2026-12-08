@@ -1,8 +1,10 @@
 """FastAPI service for the dashboard (FR-10). Read-only, local, unauthenticated.
 
 FR-10.4: a convenience layer. The CLI is authoritative and nothing here is on
-an experimental path: no endpoint starts a run, writes a file, or calls a
-model API. ``POST /api/check`` runs the local judges on a user's own sentence.
+an experimental path: no endpoint starts a run or writes a file.
+``POST /api/check`` runs the local judges on a user's own sentence. With
+``qa_small`` set, the live question-answering routes of ``verikg.qa.api`` are
+added; those are the only routes that call a model API.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ def create_app(
     detector_out: Path = Path("data/detector_out"),
     static_dir: Path | None = STATIC_DIR,
     checker: LiveChecker | None = None,
+    qa_small: str | None = None,
 ) -> FastAPI:
     store = Store(
         runs_root=runs_root, data_root=data_root, detector_root=detector_root, detector_out=detector_out
@@ -132,6 +135,11 @@ def create_app(
             obj=body.object,
             object_type=body.object_type,
         )
+
+    if qa_small is not None:
+        from verikg.qa.api import mount_qa
+
+        mount_qa(app, runs_root=runs_root, small=qa_small)
 
     if static_dir is not None and static_dir.is_dir():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")

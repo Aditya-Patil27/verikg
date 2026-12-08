@@ -58,6 +58,11 @@ src = ["src", "tests", "scripts"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF", "TID"]
 
+[tool.ruff.lint.per-file-ignores]
+# Model prompts: a wrapped line would change the prompt text, and with it every cache key.
+"src/verikg/qa/parse.py" = ["E501"]
+"scripts/make_semcache_queries.py" = ["E501"]
+
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 # ADR-007: no pipeline component may import the gold set. The leakage lint in CI
 # is the real enforcement; this catches the obvious case at edit time.

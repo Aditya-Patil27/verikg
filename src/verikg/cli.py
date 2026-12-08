@@ -168,8 +168,11 @@ def serve(
     port: int = typer.Option(8000, "--port"),
     runs_root: str = typer.Option("runs", "--runs"),
     data_root: str = typer.Option("data/biored", "--data"),
+    qa: str = typer.Option(
+        "qwen4b", "--qa", help="Small model for the live /ask page: qwen4b | oss20b | off."
+    ),
 ) -> None:
-    """Serve the read-only dashboard API and the built UI (FR-10). Needs `uv sync --extra api`."""
+    """Serve the dashboard API, the built UI, and the live /ask page. Needs `uv sync --extra api`."""
     try:
         import uvicorn
 
@@ -177,7 +180,9 @@ def serve(
     except ImportError as exc:
         typer.echo(f"error: {exc}. Install the extra: uv sync --extra api", err=True)
         raise typer.Exit(_EXIT_USAGE) from exc
-    uvicorn.run(create_app(runs_root=Path(runs_root), data_root=Path(data_root)), host=host, port=port)
+    qa_small = None if qa == "off" else qa
+    app_ = create_app(runs_root=Path(runs_root), data_root=Path(data_root), qa_small=qa_small)
+    uvicorn.run(app_, host=host, port=port)
 
 
 if __name__ == "__main__":

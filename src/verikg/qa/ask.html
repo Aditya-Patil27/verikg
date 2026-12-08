@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VeriKG — ask the verified graph</title>
+<style>
+  :root { --ink:#1b1f24; --mute:#5b6470; --line:#dfe3e8; --bg:#f7f8fa; --card:#fff;
+          --ok:#1f7a45; --bad:#b3261e; --warn:#9a6700; --info:#1d5fbf; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:20px 28px 12px; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; color:var(--mute); }
+  #stats { display:flex; gap:22px; flex-wrap:wrap; padding:10px 28px; font-size:13px; color:var(--mute); border-bottom:1px solid var(--line); background:var(--card); }
+  #stats b { color:var(--ink); font-variant-numeric:tabular-nums; }
+  main { display:grid; grid-template-columns:1fr 1fr; gap:20px; padding:20px 28px; max-width:1400px; }
+  @media (max-width:980px) { main { grid-template-columns:1fr; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  h2 { margin:0 0 10px; font-size:16px; }
+  .row { display:flex; gap:8px; }
+  input, textarea { width:100%; font:inherit; padding:9px 11px; border:1px solid var(--line); border-radius:7px; }
+  textarea { min-height:150px; resize:vertical; }
+  button { font:inherit; font-weight:600; padding:9px 16px; border-radius:7px; border:0; background:var(--ink); color:#fff; cursor:pointer; white-space:nowrap; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .hint { color:var(--mute); font-size:13px; margin:6px 0 0; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:12px; }
+  .q { font-weight:600; }
+  .tags { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:999px; background:#eef1f4; color:var(--mute); }
+  .tag.hit { background:#e3f3ea; color:var(--ok); font-weight:600; }
+  .tag.miss { background:#eef1f4; }
+  .v-supported, .v-listed { color:var(--ok); } .v-contradicted { color:var(--bad); }
+  .v-conflicting, .v-related { color:var(--warn); } .v-not_found, .v-unparsed { color:var(--mute); }
+  .verdict { font-weight:700; }
+  .fact { margin:8px 0 0; padding-left:10px; border-left:3px solid var(--line); }
+  .fact .t { font-weight:600; } .fact .ev { color:var(--mute); font-size:13px; }
+  .fact .by { font-size:12px; color:var(--info); }
+  .why { font-size:12px; color:var(--mute); }
+  .err { color:var(--bad); }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:8px; }
+  td, th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VeriKG — ask the verified graph</h1>
+  <p>A small model reads; the judges check; answers come only from checked facts, with their source sentence. Repeated questions are served by a cache that verifies meaning, not just similarity.</p>
+</header>
+<div id="stats">loading…</div>
+<main>
+  <section>
+    <h2>Ask</h2>
+    <div class="row">
+      <input id="q" placeholder="e.g. Does metformin activate AMPK?" autocomplete="off">
+      <button id="askBtn">Ask</button>
+    </div>
+    <p class="hint">Try a question, then a paraphrase of it (cache hit), then the same question with the opposite verb (the cache refuses it).</p>
+    <div id="answers"></div>
+  </section>
+  <section>
+    <h2>Add an abstract</h2>
+    <textarea id="abs" placeholder="Paste a PubMed abstract…"></textarea>
+    <div class="row" style="margin-top:8px"><button id="ingBtn">Extract, check, add</button></div>
+    <p class="hint">The small model extracts triples; the judges check each one; failures get a targeted retry; only what still fails goes to Claude.</p>
+    <div id="ingest"></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const LABEL = {supported:"Supported", contradicted:"Contradicted", conflicting:"Sources disagree",
+  related:"Related, not by that relation", not_found:"Not in the verified graph", listed:"Found", unparsed:"Could not read the question"};
+
+async function post(url, body) {
+  const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+
+async function stats() {
+  try {
+    const s = await (await fetch("/api/qa/stats")).json();
+    const f = x => x == null ? "–" : Math.round(x) + " ms";
+    $("#stats").innerHTML = `small model <b>${esc(s.small_model)}</b> · facts <b>${s.facts}</b> · entities <b>${s.entities}</b>
+      · questions <b>${s.questions}</b> · cache hits <b>${s.cache_hits}</b> · hit <b>${f(s.mean_ms_hit)}</b> · miss <b>${f(s.mean_ms_miss)}</b>
+      · model calls <b>${s.cost.n_calls}</b>`;
+  } catch (e) { $("#stats").textContent = "stats unavailable"; }
+}
+
+function factHtml(f) {
+  return `<div class="fact"><div class="t">${esc(f.subject)} ${esc(f.predicate.replace(/_/g," "))} ${esc(f.object)}</div>
+    <div class="ev">“${esc(f.evidence)}”</div><div class="by">read by ${esc(f.model_id)} · ${esc(f.passage_id)}</div></div>`;
+}
+
+async function ask() {
+  const q = $("#q").value.trim(); if (!q) return;
+  $("#askBtn").disabled = true;
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = `<div class="q">${esc(q)}</div><div class="why">thinking…</div>`;
+  $("#answers").prepend(card);
+  try {
+    const r = await post("/api/ask", {question:q});
+    const calls = r.model_calls.map(c => c.model_id + (c.ok ? "" : " (failed)")).join(" → ") || "none";
+    const tags = [
+      r.cached ? `<span class="tag hit">cache hit · 0 model calls</span>` : `<span class="tag miss">cache miss</span>`,
+      `<span class="tag">${r.ms} ms</span>`,
+      r.similarity != null ? `<span class="tag">nearest similarity ${r.similarity.toFixed(3)}</span>` : "",
+    ].join("");
+    const why = r.cached ? `served from “${esc(r.similar_to)}” — same subject, relation, object`
+      : `${esc(r.cache_reason)} · model calls: ${esc(calls)}`;
+    const key = r.key ? `${r.key.subject ?? "?"} · ${r.key.relation ?? "?"} · ${r.key.object ?? "?"}${r.key.negated ? " · negated" : ""}` : "";
+    card.innerHTML = `<div class="q">${esc(q)}</div><div class="tags">${tags}</div>
+      <div class="verdict v-${esc(r.verdict)}">${esc(LABEL[r.verdict] || r.verdict)}</div>
+      <div class="why">${why}${key ? " · read as: " + esc(key) : ""}</div>
+      ${(r.facts || []).slice(0, 6).map(factHtml).join("")}`;
+  } catch (e) { card.innerHTML += `<div class="err">${esc(e.message)}</div>`; }
+  $("#askBtn").disabled = false; stats();
+}
+
+async function ingest() {
+  const text = $("#abs").value.trim(); if (!text) return;
+  $("#ingBtn").disabled = true; $("#ingest").innerHTML = `<p class="why">extracting and checking… (a minute or two)</p>`;
+  try {
+    const r = await post("/api/ingest", {text});
+    $("#ingest").innerHTML = r.models.map(m => `<div class="card"><div class="q">${esc(m.model_id)}</div>
+      <div class="tags"><span class="tag">proposed ${m.proposed}</span><span class="tag">failed first try ${m.failed_first_try}</span>
+      <span class="tag hit">accepted ${m.accepted}</span><span class="tag">new facts ${m.new_facts.length}</span></div>
+      ${m.new_facts.map(f => factHtml(f) .replace('</div></div>', ` · attempt ${f.attempt}</div></div>`)).join("")}
+      ${m.rejected.length ? `<table><tr><th>rejected by the judges</th><th>attempt</th></tr>${m.rejected.map(x => `<tr><td>${esc(x.triple)}</td><td>${x.attempt}</td></tr>`).join("")}</table>` : ""}
+      </div>`).join("") + `<p class="why">graph now holds ${r.graph_size} facts. Cached answers about these entities are retired automatically.</p>`;
+  } catch (e) { $("#ingest").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  $("#ingBtn").disabled = false; stats();
+}
+
+$("#askBtn").onclick = ask;
+$("#q").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
+$("#ingBtn").onclick = ingest;
+stats();
+</script>
+</body>
+</html>
